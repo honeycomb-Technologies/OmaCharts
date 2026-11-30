@@ -1,0 +1,25 @@
+# Local Arch Linux / Omarchy installer PKGBUILD (used by ./bin/install)
+pkgname=omacharts
+pkgver=0.1.0
+pkgrel=12
+pkgdesc="Free, native GPU-accelerated charting & trading terminal for Omarchy"
+arch=('x86_64' 'aarch64')
+url="https://github.com/honeycomb-Technologies/OmaCharts"
+license=('MIT')
+options=('!lto' '!debug')
+depends=('gcc-libs' 'glibc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'fontconfig' 'freetype2' 'ca-certificates')
+makedepends=('cargo' 'pkgconf')
+
+build() {
+  cd "${OMACHARTS_SRC:?Set OMACHARTS_SRC to the OmaCharts repository path}"
+  unset CFLAGS CXXFLAGS LDFLAGS RUSTFLAGS
+  cargo build --release --offline -p omacharts-desktop || cargo build --release -p omacharts-desktop
+}
+
+package() {
+  cd "${OMACHARTS_SRC}"
+  install -Dm755 "target/release/omacharts" "${pkgdir}/usr/bin/omacharts"
+  install -Dm644 "packaging/aur/omacharts.desktop" "${pkgdir}/usr/share/applications/omacharts.desktop"
+  install -Dm644 "packaging/aur/omacharts.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/omacharts.svg"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

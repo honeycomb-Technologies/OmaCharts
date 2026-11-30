@@ -1,0 +1,251 @@
+package com.omacharts.android
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.CandlestickChart
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import com.omacharts.android.ui.ChartScreen
+import com.omacharts.android.ui.MenuScreen
+import com.omacharts.android.ui.OmaPalette
+import com.omacharts.android.ui.OmaThemePreset
+import com.omacharts.android.ui.WatchlistScreen
+import com.omacharts.android.ui.paletteFor
+import com.omacharts.android.widget.WatchlistRefreshWorker
+
+class MainActivity : ComponentActivity() {
+
+    private var selectedTab by mutableIntStateOf(TAB_CHART)
+    private var activeMarketKey by mutableStateOf("strike:NIGHT-USD")
+    private var activeTimeframe by mutableStateOf("15m")
+    private var incomingPairUri by mutableStateOf<String?>(null)
+    private var themePreset by mutableStateOf(OmaThemePreset.LAVENDER_PLUM)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("omacharts_prefs", Context.MODE_PRIVATE)
+        themePreset = OmaThemePreset.fromKey(prefs.getString("theme_preset", null))
+        handleIncomingIntent(intent)
+
+        setContent {
+            val palette = paletteFor(themePreset)
+
+            SideEffect {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = palette.surface.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = palette.surface.toArgb()
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = palette.isLight
+                controller.isAppearanceLightNavigationBars = palette.isLight
+            }
+
+            fun cycleTheme() {
+                val next = themePreset.next()
+                themePreset = next
+                prefs.edit().putString("theme_preset", next.key).apply()
+            }
+
+            Scaffold(
+                containerColor = palette.bg,
+                bottomBar = {
+                    SleekBottomTabBar(
+                        selectedTab = selectedTab,
+                        palette = palette,
+                        onSelect = { selectedTab = it },
+                    )
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    when (selectedTab) {
+                        TAB_WATCHLIST -> WatchlistScreen(
+                            palette = palette,
+                            onOpenChart = { key ->
+                                activeMarketKey = key
+                                selectedTab = TAB_CHART
+                            },
+                        )
+                        TAB_CHART -> ChartScreen(
+                            marketKey = activeMarketKey,
+                            timeframe = activeTimeframe,
+                            palette = palette,
+                            onTimeframeChange = { activeTimeframe = it },
+                            onOpenSymbolPicker = { selectedTab = TAB_WATCHLIST },
+                            onCycleTheme = { cycleTheme() },
+                        )
+                        TAB_MENU -> MenuScreen(
+                            palette = palette,
+                            incomingPairUri = incomingPairUri,
+                            onCycleTheme = { cycleTheme() },
+                            onOpenMarket = { key ->
+                                activeMarketKey = key
+                                selectedTab = TAB_CHART
+                            },
+                            onConsumeIncomingPair = { incomingPairUri = null },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WatchlistRefreshWorker.scheduleAutoRefresh(this)
+        WatchlistRefreshWorker.triggerImmediate(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val dataUri = intent.data?.toString()
+        if (!dataUri.isNullOrBlank() && dataUri.startsWith("omacharts://pair")) {
+            incomingPairUri = dataUri
+            selectedTab = TAB_MENU
+            return
+        }
+        intent.getStringExtra(EXTRA_MARKET_KEY)?.let { key ->
+            if (key.isNotBlank()) activeMarketKey = key
+        }
+        if (intent.hasExtra(EXTRA_OPEN_TAB)) {
+            selectedTab = intent.getIntExtra(EXTRA_OPEN_TAB, TAB_CHART)
+        }
+    }
+
+    companion object {
+        const val EXTRA_MARKET_KEY = "extra_market_key"
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val TAB_WATCHLIST = 0
+        const val TAB_CHART = 1
+        const val TAB_MENU = 2
+    }
+}
+
+@Composable
+private fun SleekBottomTabBar(
+    selectedTab: Int,
+    palette: OmaPalette,
+    onSelect: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.surface)
+            .navigationBarsPadding(),
+    ) {
+        HorizontalDivider(color = palette.border, thickness = 0.5.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SleekTabItem(
+                label = "Watchlist",
+                icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                selected = selectedTab == MainActivity.TAB_WATCHLIST,
+                palette = palette,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(MainActivity.TAB_WATCHLIST) },
+            )
+            SleekTabItem(
+                label = "Chart",
+                icon = Icons.Outlined.CandlestickChart,
+                selected = selectedTab == MainActivity.TAB_CHART,
+                palette = palette,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(MainActivity.TAB_CHART) },
+            )
+            SleekTabItem(
+                label = "Menu",
+                icon = Icons.Outlined.Menu,
+                selected = selectedTab == MainActivity.TAB_MENU,
+                palette = palette,
+                modifier = Modifier.weight(1f),
+                onClick = { onSelect(MainActivity.TAB_MENU) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleekTabItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    palette: OmaPalette,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val tint = if (selected) palette.accent else palette.textMuted
+    Column(
+        modifier = modifier
+            .height(50.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}

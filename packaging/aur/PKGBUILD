@@ -1,0 +1,60 @@
+# Maintainer: Honeycomb Technologies <https://honeycomb.tech>
+pkgname=omacharts
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Free, native GPU-accelerated charting & trading terminal for Omarchy (Strike Finance, global crypto, Cardano DEXs, stocks, FX)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/honeycomb-Technologies/OmaCharts"
+license=('MIT')
+options=('!lto')
+depends=(
+  'gcc-libs'
+  'glibc'
+  'vulkan-icd-loader'
+  'wayland'
+  'libxkbcommon'
+  'fontconfig'
+  'freetype2'
+  'ca-certificates'
+)
+makedepends=(
+  'cargo'
+  'git'
+  'pkgconf'
+)
+optdepends=(
+  'vulkan-radeon: Vulkan driver for AMD GPUs'
+  'vulkan-intel: Vulkan driver for Intel GPUs'
+  'nvidia-utils: Vulkan driver for NVIDIA GPUs'
+  'tailscale: Remote encrypted Desktop <-> Android SQLite sync outside LAN'
+)
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  unset CFLAGS CXXFLAGS LDFLAGS
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p omacharts-desktop
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen -p omacharts-core
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  install -Dm755 "target/release/omacharts" "${pkgdir}/usr/bin/omacharts"
+  install -Dm644 "packaging/aur/omacharts.desktop" "${pkgdir}/usr/share/applications/omacharts.desktop"
+  install -Dm644 "packaging/aur/omacharts.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/omacharts.svg"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

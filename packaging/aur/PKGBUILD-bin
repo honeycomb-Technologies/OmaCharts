@@ -1,0 +1,30 @@
+# Maintainer: Honeycomb Technologies <https://honeycomb.tech>
+pkgname=omacharts-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Free, native GPU-accelerated charting & trading terminal for Omarchy (prebuilt binary)"
+arch=('x86_64')
+url="https://github.com/honeycomb-Technologies/OmaCharts"
+license=('MIT')
+provides=('omacharts')
+conflicts=('omacharts')
+depends=(
+  'gcc-libs'
+  'glibc'
+  'vulkan-icd-loader'
+  'wayland'
+  'libxkbcommon'
+  'fontconfig'
+  'freetype2'
+  'ca-certificates'
+)
+source=("${pkgname}-${pkgver}.tar.gz::${url}/releases/download/v${pkgver}/omacharts-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "${srcdir}"
+  install -Dm755 "omacharts" "${pkgdir}/usr/bin/omacharts"
+  install -Dm644 "omacharts.desktop" "${pkgdir}/usr/share/applications/omacharts.desktop"
+  install -Dm644 "omacharts.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/omacharts.svg"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

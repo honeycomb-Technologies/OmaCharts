@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
+NDK_DIR="$(ls -d "$SDK"/ndk/* | sort -V | tail -n 1)"
+NDK_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+echo "Using Android NDK: $NDK_DIR"
+cd "$ROOT"
+
+CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang" \
+AR_aarch64_linux_android="$NDK_BIN/llvm-ar" \
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang" \
+  cargo build -p omacharts-mobile-ffi --target aarch64-linux-android --release
+
+CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android26-clang" \
+AR_x86_64_linux_android="$NDK_BIN/llvm-ar" \
+CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android26-clang" \
+  cargo build -p omacharts-mobile-ffi --target x86_64-linux-android --release
+
+mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/x86_64
+cp target/aarch64-linux-android/release/libomacharts_mobile.so android/app/src/main/jniLibs/arm64-v8a/
+cp target/x86_64-linux-android/release/libomacharts_mobile.so android/app/src/main/jniLibs/x86_64/
+
+cd "$ROOT/android"
+ANDROID_HOME="$SDK" ./gradlew assembleDebug
+echo "APK built: $ROOT/android/app/build/outputs/apk/debug/app-debug.apk"

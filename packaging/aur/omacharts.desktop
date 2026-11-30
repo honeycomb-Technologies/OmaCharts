@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OmaCharts
+GenericName=Trading Charts Terminal
+Comment=Free native GPU charting for Strike Finance, global crypto, Cardano DEXs, stocks & FX
+Exec=omacharts
+Icon=omacharts
+Terminal=false
+Categories=Finance;Office;Utility;
+Keywords=charts;trading;crypto;cardano;strike;stocks;vrvp;vmc;omarchy;
+StartupNotify=true
+StartupWMClass=omacharts

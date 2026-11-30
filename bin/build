@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+if [[ -z "${CARGO_HOME:-}" ]]; then
+  if [[ -d "$HOME/.cache/omacharts-cargo" ]] || [[ -e "$HOME/.cargo/git/db" && ! -w "$HOME/.cargo/git/db" ]]; then
+    export CARGO_HOME="$HOME/.cache/omacharts-cargo"
+  fi
+fi
+
+cargo build --release -p omacharts-desktop "$@"
+echo "Built: $ROOT/target/release/omacharts"

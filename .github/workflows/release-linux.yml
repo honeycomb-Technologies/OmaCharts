@@ -1,0 +1,35 @@
+name: Release Linux (AUR & Binary Tarball)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native Linux GUI build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype6-dev pkg-config
+      - name: Test Rust core
+        run: cargo test -p omacharts-core
+      - name: Build release binary
+        run: cargo build --release --locked -p omacharts-desktop
+      - name: Package release tarball
+        run: |
+          TAG="${GITHUB_REF_NAME:-v0.1.0}"
+          mkdir -p dist
+          cp target/release/omacharts dist/
+          cp packaging/aur/omacharts.desktop dist/
+          cp packaging/aur/omacharts.svg dist/
+          cp LICENSE dist/
+          tar -C dist -czf "omacharts-${TAG}-x86_64-unknown-linux-gnu.tar.gz" .
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: omacharts-*-x86_64-unknown-linux-gnu.tar.gz

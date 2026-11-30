@@ -1,0 +1,171 @@
+package com.omacharts.android.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.omacharts.android.R
+import com.omacharts.android.data.parseHexColor
+import com.omacharts.android.nativebridge.OmaCoreBridge
+import java.io.File
+
+private val bitmapMemCache = LruCache<String, Bitmap>(128)
+
+/** Exact mirror of `omacharts_core::logos::logo_slug` for 1:1 on-disk cache lookup. */
+fun assetLogoSlug(symbolOrKey: String): String {
+    val raw = symbolOrKey
+        .substringAfter(":")
+        .trim()
+        .uppercase()
+    if (raw == "GC=F" || raw == "XAU" || raw.startsWith("XAU-") || raw == "GOLD") return "gold"
+    if (raw == "SI=F" || raw == "XAG" || raw.startsWith("XAG-") || raw == "SILVER") return "silver"
+    if (raw == "^GSPC" || raw == "SP500") return "spy"
+    if (raw == "^IXIC" || raw == "NAS100") return "qqq"
+
+    val base = raw
+        .substringBefore("-")
+        .substringBefore("/")
+        .substringBefore("_")
+        .removeSuffix("USDT")
+        .removeSuffix("USDC")
+        .removeSuffix("PERP")
+        .removePrefix("^")
+
+    var clean = base.filter { it.isLetterOrDigit() }.lowercase()
+    if (clean == "xbt" || clean == "wbtc") clean = "btc"
+    else if (clean == "weth") clean = "eth"
+    return clean.ifEmpty { "asset" }
+}
+
+/** Loads the official downloaded PNG/JPEG/WebP brand logo from disk cache (used in Compose & Glance Widget). */
+fun loadCachedOfficialLogoBitmap(context: Context, symbolOrKey: String): Bitmap? {
+    val slug = assetLogoSlug(symbolOrKey)
+    bitmapMemCache.get(slug)?.let { return it }
+    val file = File(OmaCoreBridge.logoDir(context), "$slug.png")
+    if (!file.isFile || file.length() < 64L) return null
+    val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+    bitmapMemCache.put(slug, bmp)
+    return bmp
+}
+
+@DrawableRes
+fun resolveAssetDrawable(symbolOrKey: String): Int? {
+    val clean = symbolOrKey.substringAfter(":").uppercase().trim()
+    val slug = assetLogoSlug(symbolOrKey)
+    return when {
+        slug == "btc" -> R.drawable.ic_asset_btc
+        slug == "ada" -> R.drawable.ic_asset_ada
+        slug == "night" || clean.contains("MIDNIGHT") -> R.drawable.ic_asset_night
+        slug == "sol" -> R.drawable.ic_asset_sol
+        slug == "eth" -> R.drawable.ic_asset_eth
+        slug == "xrp" -> R.drawable.ic_asset_xrp
+        slug == "sui" -> R.drawable.ic_asset_sui
+        slug == "hype" -> R.drawable.ic_asset_hype
+        slug == "doge" -> R.drawable.ic_asset_doge
+        slug == "link" -> R.drawable.ic_asset_link
+        slug == "avax" -> R.drawable.ic_asset_avax
+        slug == "ltc" -> R.drawable.ic_asset_ltc
+        slug == "bnb" -> R.drawable.ic_asset_bnb
+        slug == "dot" -> R.drawable.ic_asset_dot
+        slug == "snek" -> R.drawable.ic_asset_snek
+        slug == "nvda" -> R.drawable.ic_asset_nvda
+        slug == "tsla" -> R.drawable.ic_asset_tsla
+        slug == "aapl" -> R.drawable.ic_asset_aapl
+        slug == "spy" || slug == "qqq" || slug == "iwm" || slug == "dia" -> R.drawable.ic_asset_spy
+        slug == "gold" -> R.drawable.ic_asset_gold
+        slug == "silver" -> R.drawable.ic_asset_silver
+        clean.endsWith("=X") || slug in setOf("eur", "gbp", "jpy", "chf", "aud", "cad") -> R.drawable.ic_asset_forex
+        else -> null
+    }
+}
+
+/**
+ * Renders the real official cached brand logo (downloaded from GeckoTerminal / OKX / Parqet / CoinGecko),
+ * seamlessly auto-fetching into local cache on first sight and using vector/monogram fallback while loading.
+ */
+@Composable
+fun AssetLogo(
+    symbolOrKey: String,
+    badgeColorHex: String = "#A855F7",
+    size: Dp = 32.dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var officialBmp by remember(symbolOrKey) {
+        mutableStateOf(loadCachedOfficialLogoBitmap(context, symbolOrKey))
+    }
+
+    LaunchedEffect(symbolOrKey) {
+        if (officialBmp == null) {
+            OmaCoreBridge.prefetchLogos(context, listOf(symbolOrKey))
+            officialBmp = loadCachedOfficialLogoBitmap(context, symbolOrKey)
+        }
+    }
+
+    val bmp = officialBmp
+    if (bmp != null) {
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = symbolOrKey,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape),
+        )
+    } else {
+        val resId = resolveAssetDrawable(symbolOrKey)
+        if (resId != null) {
+            Image(
+                painter = painterResource(id = resId),
+                contentDescription = symbolOrKey,
+                modifier = modifier.size(size),
+            )
+        } else {
+            val letters = symbolOrKey
+                .substringAfter(":")
+                .substringBefore("-")
+                .substringBefore("/")
+                .take(2)
+                .uppercase()
+            Box(
+                modifier = modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(Color(parseHexColor(badgeColorHex, 0xFF7E22CE))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = letters,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = (size.value * 0.34f).sp,
+                )
+            }
+        }
+    }
+}
