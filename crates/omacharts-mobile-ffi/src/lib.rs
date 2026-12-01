@@ -259,7 +259,7 @@ struct ChartBundleJson {
     custom_accent: Option<String>,
 }
 
-/// Core JSON entrypoint for the Android Glance Home Screen Watchlist Widget.
+/// Core JSON entrypoint for the native Android RemoteViews Home Screen Watchlist Widget.
 pub fn fetch_widget_tickers_json(db_path: &str) -> String {
     let keys: Vec<String> = with_db(db_path, |db| {
         db.load_watchlist("widget")

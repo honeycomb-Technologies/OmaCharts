@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.omacharts.android.BuildConfig
 import com.omacharts.android.data.formatClockTime
 import com.omacharts.android.nativebridge.OmaCoreBridge
+import com.omacharts.android.widget.OmaWatchlistWidget
 import com.omacharts.android.widget.WatchlistRefreshWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -272,6 +273,7 @@ fun MenuScreen(
                 palette = palette,
                 showChevron = false,
                 onClick = {
+                    OmaWatchlistWidget.pushAll(context)
                     WatchlistRefreshWorker.triggerImmediate(context, force = true)
                     widgetRefreshNote = "Refreshed at ${formatClockTime(System.currentTimeMillis() / 1000L)}"
                 },

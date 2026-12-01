@@ -20,7 +20,7 @@ Zero subscriptions. Zero Electron. Zero WebViews. Zero shared proxy bottlenecks 
   - Native desktop notifications (`notify-send`) + synthesized PipeWire chimes (`pw-play`/`paplay`), native Android notifications + background alarm evaluation, optional **Discord / Slack / JSON webhooks**, and persistent trigger history synced via SQLite.
 - **TradingView-Parity Indicators (18 Built-In)**:
   - **EMAs & SMAs**: Default **50 EMA (Red)** & **200 EMA (White)** + unlimited custom periods with right-axis tags.
-  - **VRVP**: Default **240 rows** using TradingView's exact tick-quantized `ticks_per_row` grid (no swimming bins while panning), vivid **Red POC line**, 70% Value Area (`VAH`/`VAL`), and **FRVP** fixed-range drawing tool.
+  - **VRVP**: Default **24 rows** with TradingView's **Number of Rows** & **Ticks Per Row** modes, world-anchored tick-quantized bins (no shimmering/shifting while panning), 2-row **Value Area (`VAH`/`VAL`)**, vivid **Red POC line**, and **FRVP** fixed-range drawing tool.
   - **VMC Cipher B + Divergences**, plus **Bollinger Bands**, **Session VWAP**, **Supertrend**, **Ichimoku Cloud**, **Parabolic SAR**, **Keltner Channels**, **RSI**, **MACD**, **Stoch RSI**, **Squeeze Momentum**, **ATR**, **ADX**, and **CVD**.
 - **Chronological Starred & Custom Timeframes**: Collapsible `MINUTES` / `HOURS` / `DAYS` picker with star/unstar pinning to the top bar, unlimited custom intervals (`2m`, `7m`, `23m`, `48m`, `3h`, `2d`) automatically interleaved chronologically, and infinite historical scroll-back.
 - **Full 15-Tool Drawing Suite + Condensed Floating Edit Bar & HSV Color Wheel**:
@@ -28,7 +28,7 @@ Zero subscriptions. Zero Electron. Zero WebViews. Zero shared proxy bottlenecks 
   - Condensed TradingView floating edit bar with an interactive **popout HSV Color Wheel + Brightness Slider**, compact stroke width & line style popovers, and a **one-tap Bell button** to set an alarm directly on any line or drawing.
 - **Direct QR-Only Desktop ↔ Android Sync & Barless Home Screen Watchlist Widget**:
   - Scan the Desktop HMAC-SHA256 QR pairing code directly inside OmaCharts Android (`Menu → Desktop Sync` with built-in CameraX + ZXing scanner) to sync drawings, alarms, indicators, and widget tokens over LAN or Tailscale.
-  - Clean, barless, auto-refreshing Android Home Screen Watchlist Widget (auto-refreshes every 3 minutes and on screen unlock) with one-tap deep-linking straight to mobile charts.
+  - Clean, barless, foldable-safe native `RemoteViews` Android Home Screen Watchlist Widget (synchronous redraw on fold/unfold & unlock, live background refresh every 3 minutes) with one-tap deep-linking straight to mobile charts.
 
 ---
 
@@ -83,7 +83,7 @@ OmaCharts/
 │   ├── omacharts-core/        # Shared Rust engine: 9 providers, VRVP, VMC Cipher B, SQLite WAL, HMAC sync
 │   ├── omacharts-desktop/     # Native Rune GPU desktop app (Vulkan/Wayland + Omarchy live theme)
 │   └── omacharts-mobile-ffi/  # Rust JNI cdylib (libomacharts_mobile.so) for Android arm64-v8a & x86_64
-├── android/                   # Kotlin + Jetpack Compose + Jetpack Glance Watchlist Widget + WorkManager
+├── android/                   # Kotlin + Jetpack Compose + Native RemoteViews Watchlist Widget + WorkManager
 ├── packaging/aur/             # PKGBUILD, PKGBUILD-bin, PKGBUILD.local, .desktop, SVG icon
 └── bin/                       # build, test, install, build-android
 ```

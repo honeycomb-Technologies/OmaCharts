@@ -44,7 +44,7 @@ pub fn register_stream_icon_url(market_key_or_base: &str, url: String) {
 }
 
 /// Deterministic, cross-platform cache slug shared 1:1 between Rust Desktop, Rust Mobile FFI,
-/// Android Compose UI, and the Android Glance Home Screen Watchlist Widget.
+/// Android Compose UI, and the native Android RemoteViews Home Screen Watchlist Widget.
 pub fn logo_slug(symbol_or_key: &str) -> String {
     let raw = symbol_or_key
         .rsplit_once(':')

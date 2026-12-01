@@ -3,6 +3,11 @@ package com.omacharts.android.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -40,6 +45,7 @@ import java.util.Collections
 
 private val imageBitmapMemCache = LruCache<String, ImageBitmap>(128)
 private val widgetBitmapMemCache = LruCache<String, Bitmap>(64)
+private val widgetMonogramMemCache = LruCache<String, Bitmap>(64)
 private val attemptedPrefetchSlugs: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
 /** Computes the local logo cache directory directly without triggering [OmaCoreBridge] class init. */
@@ -103,18 +109,67 @@ private fun decodeCachedOfficialImageBitmap(context: Context, slug: String): Ima
     return img
 }
 
+private fun toCircularBitmap(source: Bitmap, targetSizePx: Int): Bitmap {
+    val size = targetSizePx.coerceAtLeast(16)
+    val square = if (source.width == size && source.height == size) {
+        source
+    } else {
+        Bitmap.createScaledBitmap(source, size, size, true)
+    }
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    val r = size * 0.5f
+    canvas.drawCircle(r, r, r, paint)
+    if (square !== source) square.recycle()
+    return out
+}
+
 /**
- * Loads a Binder-IPC-safe downscaled (64×64px, ~16 KB max) brand logo for Android RemoteViews / Glance Widgets.
- * Prevents TransactionTooLargeException and Samsung One UI RemoteViews bitmap-limit blanking on fold/unfold.
+ * Loads a Binder-IPC-safe downscaled, circular-clipped (48×48px, ~9 KB max) brand logo
+ * for the native Android RemoteViews Home Screen Watchlist Widget.
  */
-fun loadWidgetSafeLogoBitmap(context: Context, symbolOrKey: String, maxSizePx: Int = 64): Bitmap? {
+fun loadWidgetSafeLogoBitmap(context: Context, symbolOrKey: String, maxSizePx: Int = 48): Bitmap? {
     val slug = assetLogoSlug(symbolOrKey)
-    widgetBitmapMemCache.get(slug)?.let { return it }
+    val cacheKey = "$slug@$maxSizePx"
+    widgetBitmapMemCache.get(cacheKey)?.let { return it }
     val file = File(localLogoDir(context), "$slug.png")
     if (!file.isFile || file.length() < 64L) return null
-    val bmp = decodeBoundedBitmap(file.absolutePath, maxSizePx) ?: return null
-    widgetBitmapMemCache.put(slug, bmp)
-    return bmp
+    val raw = decodeBoundedBitmap(file.absolutePath, maxSizePx) ?: return null
+    val circular = toCircularBitmap(raw, maxSizePx)
+    if (circular !== raw) raw.recycle()
+    widgetBitmapMemCache.put(cacheKey, circular)
+    return circular
+}
+
+/** Creates a tiny (~9 KB) cached circular monogram badge for widget tokens without a logo/vector. */
+fun createWidgetMonogramBitmap(
+    letters: String,
+    badgeColorArgb: Int,
+    sizePx: Int = 48,
+): Bitmap {
+    val clean = letters.take(2).uppercase().ifBlank { "?" }
+    val key = "$clean:$badgeColorArgb@$sizePx"
+    widgetMonogramMemCache.get(key)?.let { return it }
+    val size = sizePx.coerceAtLeast(16)
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val r = size * 0.5f
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = badgeColorArgb }
+    canvas.drawCircle(r, r, r, bgPaint)
+    val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = size * 0.36f
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    val fm = txtPaint.fontMetrics
+    val baseline = r - (fm.ascent + fm.descent) * 0.5f
+    canvas.drawText(clean, r, baseline, txtPaint)
+    widgetMonogramMemCache.put(key, out)
+    return out
 }
 
 @DrawableRes

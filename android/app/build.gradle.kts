@@ -12,8 +12,8 @@ android {
         applicationId = "com.omacharts.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.1.7"
+        versionCode = 8
+        versionName = "0.1.8"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -64,11 +64,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.graphics:graphics-path:1.0.1")
 
-    // Jetpack Glance for crisp native Home Screen Watchlist Widget
-    implementation("androidx.glance:glance-appwidget:1.2.0")
-    implementation("androidx.glance:glance-material3:1.2.0")
-
-    // Background periodic refresh & instant widget updates
+    // Background periodic refresh & instant native RemoteViews widget updates
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

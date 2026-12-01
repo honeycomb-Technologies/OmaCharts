@@ -50,6 +50,7 @@ import com.omacharts.android.data.formatPrice
 import com.omacharts.android.data.formatSignedDelta
 import com.omacharts.android.data.formatSignedPct
 import com.omacharts.android.nativebridge.OmaCoreBridge
+import com.omacharts.android.widget.OmaWatchlistWidget
 import com.omacharts.android.widget.WatchlistRefreshWorker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -81,6 +82,9 @@ fun WatchlistScreen(
             if (fresh.isNotEmpty()) {
                 tickers = fresh
                 WatchlistRefreshWorker.saveCachedTickers(context, fresh)
+                OmaWatchlistWidget.pushAll(context, fresh)
+            } else if (updateWidgetAfter) {
+                OmaWatchlistWidget.pushAll(context)
             }
             if (updateWidgetAfter) {
                 WatchlistRefreshWorker.triggerImmediate(context, force = true)

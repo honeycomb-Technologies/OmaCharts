@@ -6,9 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.state.updateAppWidgetState
-import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -19,6 +16,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.omacharts.android.data.OmaJson
+import com.omacharts.android.data.TickerSnapshotDto
 import com.omacharts.android.nativebridge.OmaCoreBridge
 import com.omacharts.android.ui.AlertNotificationHelper
 import kotlinx.serialization.encodeToString
@@ -33,27 +31,11 @@ class WatchlistRefreshWorker(
         val tickers = OmaCoreBridge.loadWidgetTickers(appContext)
         // Never overwrite cached live prices with empty payload during transient offline blips
         if (tickers.isNotEmpty()) {
-            val nowSec = System.currentTimeMillis() / 1000L
-            val payloadJson = OmaJson.encodeToString(tickers)
-
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit()
-                .putString(KEY_TICKERS_JSON, payloadJson)
-                .putLong(KEY_UPDATED_AT, nowSec)
-                .apply()
-
-            val manager = GlanceAppWidgetManager(appContext)
-            val ids = manager.getGlanceIds(OmaWatchlistWidget::class.java)
-            ids.forEach { glanceId ->
-                updateAppWidgetState(appContext, glanceId) { state ->
-                    state[OmaWatchlistWidget.TICKERS_JSON_KEY] = payloadJson
-                    state[OmaWatchlistWidget.UPDATED_AT_KEY] = nowSec
-                }
-            }
+            saveCachedTickers(appContext, tickers)
         }
-        // Always push a fresh widget frame (uses live prices if fetched, or cached SharedPreferences
-        // snapshot if offline — prevents blank/loading screen after Z Fold Cover <-> Unfold switches).
-        runCatching { OmaWatchlistWidget().updateAll(appContext) }
+        // Always push a crisp native RemoteViews frame (live prices if fetched, cached snapshot if offline)
+        OmaWatchlistWidget.pushAll(appContext, tickers.takeIf { it.isNotEmpty() })
+
         // Also evaluate armed Price & Drawing alarms in the background and fire native Android notifications
         val firedAlarms = OmaCoreBridge.runBackgroundAlertPoll(appContext)
         if (firedAlarms.isNotEmpty()) {
@@ -78,7 +60,7 @@ class WatchlistRefreshWorker(
         @Volatile
         private var lastImmediateElapsedMs: Long = 0L
 
-        fun saveCachedTickers(context: Context, tickers: List<com.omacharts.android.data.TickerSnapshotDto>) {
+        fun saveCachedTickers(context: Context, tickers: List<TickerSnapshotDto>) {
             if (tickers.isEmpty()) return
             val nowSec = System.currentTimeMillis() / 1000L
             val payloadJson = OmaJson.encodeToString(tickers)
@@ -88,12 +70,12 @@ class WatchlistRefreshWorker(
                 .apply()
         }
 
-        fun readCachedTickers(context: Context): List<com.omacharts.android.data.TickerSnapshotDto> {
+        fun readCachedTickers(context: Context): List<TickerSnapshotDto> {
             val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_TICKERS_JSON, null)
                 ?: return emptyList()
             return runCatching {
-                OmaJson.decodeFromString<List<com.omacharts.android.data.TickerSnapshotDto>>(raw)
+                OmaJson.decodeFromString<List<TickerSnapshotDto>>(raw)
             }.getOrDefault(emptyList())
         }
 
@@ -129,7 +111,7 @@ class WatchlistRefreshWorker(
         fun cancelAutoRefresh(context: Context) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
             am?.cancel(alarmPendingIntent(context))
-            WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_WORK_NAME)
+            runCatching { WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_WORK_NAME) }
         }
 
         fun schedulePeriodic(context: Context) {
@@ -140,11 +122,13 @@ class WatchlistRefreshWorker(
                         .build(),
                 )
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                req,
-            )
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    PERIODIC_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.UPDATE,
+                    req,
+                )
+            }
         }
 
         fun triggerImmediate(context: Context, force: Boolean = false) {
@@ -154,24 +138,26 @@ class WatchlistRefreshWorker(
             }
             lastImmediateElapsedMs = now
             val req = OneTimeWorkRequestBuilder<WatchlistRefreshWorker>().build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                IMMEDIATE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                req,
-            )
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    IMMEDIATE_WORK_NAME,
+                    ExistingWorkPolicy.REPLACE,
+                    req,
+                )
+            }
         }
     }
 }
 
 /**
  * Keeps the Home Screen Watchlist Widget fresh automatically:
- * - Every 3 minutes via self-rescheduling Doze-safe alarm
- * - Immediately after reboot or app upgrade
- * - Immediately on screen unlock (wired via OmaChartsApplication)
+ * - Synchronous instant redraw on app upgrade, boot, or 3-minute alarm (zero blank flash)
+ * - Background live-price refresh via WatchlistRefreshWorker
  */
 class WatchlistAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        OmaWatchlistWidget.pushAll(context)
         WatchlistRefreshWorker.scheduleAutoRefresh(context)
-        WatchlistRefreshWorker.triggerImmediate(context)
+        WatchlistRefreshWorker.triggerImmediate(context, force = true)
     }
 }
