@@ -1,4 +1,6 @@
-use crate::indicators::math::{calc_ema, calc_rsi, calc_sma, calc_stoch_rsi};
+use crate::indicators::math::{
+    calc_ema, calc_rsi, calc_sma, calc_stoch_rsi, calc_stoch_rsi_from_rsi,
+};
 use crate::indicators::VmcConfig;
 use crate::types::Candle;
 use serde::{Deserialize, Serialize};
@@ -275,16 +277,20 @@ pub fn compute_vmc_cipher_b(candles: &[Candle], cfg: &VmcConfig) -> VmcResult {
         .map(|v| v.map(|x| x - cfg.mfi_pos_y))
         .collect();
 
-    // 3. Wilder RSI & Stoch RSI
+    // 3. Wilder RSI & Stoch RSI (reuse RSI when periods match to avoid redundant pass)
     let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
     let rsi = calc_rsi(&closes, cfg.rsi_len);
-    let (stoch_k, stoch_d) = calc_stoch_rsi(
-        &closes,
-        cfg.stoch_rsi_len,
-        cfg.stoch_len,
-        cfg.stoch_smooth_k,
-        cfg.stoch_smooth_d,
-    );
+    let (stoch_k, stoch_d) = if cfg.rsi_len == cfg.stoch_rsi_len {
+        calc_stoch_rsi_from_rsi(&rsi, cfg.stoch_len, cfg.stoch_smooth_k, cfg.stoch_smooth_d)
+    } else {
+        calc_stoch_rsi(
+            &closes,
+            cfg.stoch_rsi_len,
+            cfg.stoch_len,
+            cfg.stoch_smooth_k,
+            cfg.stoch_smooth_d,
+        )
+    };
 
     // 4. Divergences
     let mut divergences = Vec::new();

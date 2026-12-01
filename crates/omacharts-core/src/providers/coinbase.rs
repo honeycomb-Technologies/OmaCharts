@@ -76,68 +76,65 @@ pub async fn fetch_candles(
     end_time_ms: Option<i64>,
 ) -> Result<Vec<Candle>, String> {
     let gran = cb_granularity(interval) as i64;
-    let target = limit.clamp(100, 1500);
+    let target = limit.clamp(16, 1500);
     let pages = target.div_ceil(300).min(5);
-    let mut end_sec = end_time_ms
+    let anchor_end_sec = end_time_ms
         .map(|ms| ms / 1000)
         .unwrap_or_else(|| chrono::Utc::now().timestamp());
-    let mut out = Vec::with_capacity(target);
+    let span_sec = 300 * gran;
+    let encoded_id = urlencoding::encode(product_id);
 
-    for _ in 0..pages {
-        let start_sec = end_sec - 300 * gran;
+    let futs = (0..pages).map(|page| {
+        let end_sec = anchor_end_sec - (page as i64) * span_sec;
+        let start_sec = end_sec - span_sec;
         let url = format!(
-            "{COINBASE_BASE}/products/{}/candles?granularity={gran}&start={start_sec}&end={end_sec}",
-            urlencoding::encode(product_id)
+            "{COINBASE_BASE}/products/{encoded_id}/candles?granularity={gran}&start={start_sec}&end={end_sec}"
         );
-        let Ok(resp) = client.get(&url).header("User-Agent", "OmaCharts/0.1").send().await else {
-            break;
-        };
-        let Ok(raw) = resp.json::<Value>().await else {
-            break;
-        };
-        let Some(rows) = raw.as_array() else {
-            break;
-        };
-        if rows.is_empty() {
-            break;
-        }
-        let mut oldest = i64::MAX;
-        for row in rows {
-            let Some(arr) = row.as_array() else { continue };
-            if arr.len() < 6 {
-                continue;
+        async move {
+            let resp = client
+                .get(&url)
+                .header("User-Agent", "OmaCharts/0.1")
+                .send()
+                .await
+                .ok()?;
+            let raw = resp.json::<Value>().await.ok()?;
+            let rows = raw.as_array()?;
+            let mut page_out = Vec::with_capacity(rows.len());
+            for row in rows {
+                let Some(arr) = row.as_array() else { continue };
+                if arr.len() < 6 {
+                    continue;
+                }
+                // Coinbase format: [time, low, high, open, close, volume]
+                let time = arr[0].as_i64().unwrap_or(0);
+                let low = arr[1].as_f64().unwrap_or(0.0);
+                let high = arr[2].as_f64().unwrap_or(0.0);
+                let open = arr[3].as_f64().unwrap_or(0.0);
+                let close = arr[4].as_f64().unwrap_or(0.0);
+                let vol = arr[5].as_f64().unwrap_or(0.0);
+                if time <= 0 || open <= 0.0 {
+                    continue;
+                }
+                page_out.push(Candle {
+                    time,
+                    open,
+                    high,
+                    low,
+                    close,
+                    volume: vol,
+                    quote_volume: vol * close,
+                    taker_buy_volume: if close >= open { vol } else { 0.0 },
+                    trades: 0,
+                    global_volume: Some(vol),
+                });
             }
-            // Coinbase format: [time, low, high, open, close, volume]
-            let time = arr[0].as_i64().unwrap_or(0);
-            let low = arr[1].as_f64().unwrap_or(0.0);
-            let high = arr[2].as_f64().unwrap_or(0.0);
-            let open = arr[3].as_f64().unwrap_or(0.0);
-            let close = arr[4].as_f64().unwrap_or(0.0);
-            let vol = arr[5].as_f64().unwrap_or(0.0);
-            if time <= 0 || open <= 0.0 {
-                continue;
-            }
-            oldest = oldest.min(time);
-            out.push(Candle {
-                time,
-                open,
-                high,
-                low,
-                close,
-                volume: vol,
-                quote_volume: vol * close,
-                taker_buy_volume: if close >= open { vol } else { 0.0 },
-                trades: 0,
-                global_volume: Some(vol),
-            });
+            Some(page_out)
         }
-        if oldest == i64::MAX || rows.len() < 50 {
-            break;
-        }
-        end_sec = oldest - 1;
-        if out.len() >= target {
-            break;
-        }
+    });
+
+    let mut out = Vec::with_capacity(target);
+    for page_bars in futures_util::future::join_all(futs).await.into_iter().flatten() {
+        out.extend(page_bars);
     }
     out.sort_by_key(|c| c.time);
     out.dedup_by_key(|c| c.time);

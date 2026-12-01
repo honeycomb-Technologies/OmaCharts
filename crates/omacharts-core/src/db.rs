@@ -335,7 +335,23 @@ impl OmaDb {
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
             PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA temp_store = MEMORY;
+            PRAGMA cache_size = -16000;
+            ",
+        )?;
 
+        const SCHEMA_VERSION: i32 = 2;
+        let user_ver: i32 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        if user_ver >= SCHEMA_VERSION {
+            return Ok(());
+        }
+
+        self.conn.execute_batch(
+            "
             CREATE TABLE IF NOT EXISTS drawings (
                 id          TEXT PRIMARY KEY,
                 market_key  TEXT NOT NULL,
@@ -368,6 +384,7 @@ impl OmaDb {
                 updated_at   INTEGER NOT NULL,
                 deleted      INTEGER NOT NULL DEFAULT 0
             );
+            CREATE INDEX IF NOT EXISTS idx_alerts_market ON price_alerts(market_key, deleted);
 
             CREATE TABLE IF NOT EXISTS alert_logs (
                 id           TEXT PRIMARY KEY,
@@ -414,6 +431,7 @@ impl OmaDb {
                 ("widget", "strike:NIGHT-USD", 2),
                 ("widget", "strike:SOL-USD", 3),
             ];
+            let tx = self.conn.unchecked_transaction()?;
             for (list, key, pos) in defaults {
                 self.upsert_watchlist_entry(&WatchlistEntry {
                     list_name: list.into(),
@@ -423,7 +441,11 @@ impl OmaDb {
                     deleted: false,
                 })?;
             }
+            tx.commit()?;
         }
+
+        self.conn
+            .execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         Ok(())
     }
 
@@ -595,6 +617,36 @@ impl OmaDb {
         Ok(out)
     }
 
+    pub fn replace_watchlist(
+        &self,
+        list_name: &str,
+        market_keys: &[String],
+    ) -> Result<(), DbError> {
+        let now = chrono::Utc::now().timestamp();
+        let existing = self.load_watchlist(list_name)?;
+        let tx = self.conn.unchecked_transaction()?;
+        for mut item in existing {
+            item.deleted = true;
+            item.updated_at = now;
+            self.upsert_watchlist_entry(&item)?;
+        }
+        for (idx, k) in market_keys.iter().enumerate() {
+            let trimmed = k.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            self.upsert_watchlist_entry(&WatchlistEntry {
+                list_name: list_name.to_string(),
+                market_key: trimmed.to_string(),
+                position: idx as i32,
+                updated_at: now,
+                deleted: false,
+            })?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     // ==================== ALERTS ====================
 
     pub fn upsert_alert(&self, alert: &PriceAlert) -> Result<(), DbError> {
@@ -624,6 +676,20 @@ impl OmaDb {
             .conn
             .prepare("SELECT payload FROM price_alerts WHERE deleted = 0 ORDER BY updated_at DESC")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            if let Ok(a) = serde_json::from_str::<PriceAlert>(&row?) {
+                out.push(a);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn load_active_alerts_for_market(&self, market_key: &str) -> Result<Vec<PriceAlert>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT payload FROM price_alerts WHERE market_key = ?1 AND deleted = 0 ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt.query_map(params![market_key], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
         for row in rows {
             if let Ok(a) = serde_json::from_str::<PriceAlert>(&row?) {
@@ -736,20 +802,35 @@ impl OmaDb {
         Ok(())
     }
 
+    /// Fast index-only check returning `(min_time, max_time, count)` for a cached market+interval.
+    pub fn cached_candle_bounds(
+        &self,
+        market_key: &str,
+        interval: &str,
+    ) -> Result<Option<(i64, i64, usize)>, DbError> {
+        let row: (Option<i64>, Option<i64>, i64) = self.conn.query_row(
+            "SELECT MIN(time), MAX(time), COUNT(*) FROM candle_cache WHERE market_key = ?1 AND interval = ?2",
+            params![market_key, interval],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        match row {
+            (Some(min_t), Some(max_t), cnt) if cnt > 0 => Ok(Some((min_t, max_t, cnt as usize))),
+            _ => Ok(None),
+        }
+    }
+
     pub fn load_cached_candles(
         &self,
         market_key: &str,
         interval: &str,
         limit: usize,
     ) -> Result<Vec<Candle>, DbError> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT time, open, high, low, close, volume, quote_volume, taker_buy_volume, trades, global_volume
-             FROM (
-                SELECT * FROM candle_cache
-                WHERE market_key = ?1 AND interval = ?2
-                ORDER BY time DESC
-                LIMIT ?3
-             ) ORDER BY time ASC",
+             FROM candle_cache
+             WHERE market_key = ?1 AND interval = ?2
+             ORDER BY time DESC
+             LIMIT ?3",
         )?;
         let rows = stmt.query_map(params![market_key, interval, limit as i64], |r| {
             Ok(Candle {
@@ -765,10 +846,11 @@ impl OmaDb {
                 global_volume: r.get(9)?,
             })
         })?;
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(limit.min(4096));
         for row in rows {
             out.push(row?);
         }
+        out.reverse();
         Ok(out)
     }
 
@@ -840,6 +922,7 @@ impl OmaDb {
     }
 
     pub fn apply_sync_delta(&self, delta: &SyncDelta) -> Result<(), DbError> {
+        let tx = self.conn.unchecked_transaction()?;
         for d in &delta.drawings {
             self.upsert_drawing(d)?;
         }
@@ -855,6 +938,7 @@ impl OmaDb {
                 self.save_workspace(remote_ws)?;
             }
         }
+        tx.commit()?;
         Ok(())
     }
 }

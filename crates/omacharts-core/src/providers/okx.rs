@@ -75,6 +75,68 @@ pub async fn fetch_markets(client: &reqwest::Client) -> Result<Vec<MarketInfo>, 
     Ok(out)
 }
 
+async fn fetch_okx_page(
+    client: &reqwest::Client,
+    inst_id: &str,
+    bar: &str,
+    ep: &str,
+    page_lim: usize,
+    cursor: Option<i64>,
+) -> Option<(Vec<Candle>, i64, usize)> {
+    let mut url = format!(
+        "{OKX_BASE}/market/{ep}?instId={}&bar={bar}&limit={page_lim}",
+        urlencoding::encode(inst_id)
+    );
+    if let Some(a) = cursor {
+        url.push_str(&format!("&after={a}"));
+    }
+    let resp = client.get(&url).send().await.ok()?;
+    let raw = resp.json::<Value>().await.ok()?;
+    if raw.get("code").and_then(|v| v.as_str()) != Some("0") {
+        return None;
+    }
+    let rows = raw.get("data").and_then(|v| v.as_array())?;
+    let row_count = rows.len();
+    if row_count == 0 {
+        return Some((Vec::new(), i64::MAX, 0));
+    }
+    let mut page_out = Vec::with_capacity(row_count);
+    let mut oldest = i64::MAX;
+    for row in rows {
+        let Some(arr) = row.as_array() else { continue };
+        if arr.len() < 8 {
+            continue;
+        }
+        let ts_ms = arr[0]
+            .as_str()
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0);
+        if ts_ms <= 0 {
+            continue;
+        }
+        oldest = oldest.min(ts_ms);
+        let open = val_f64(&arr[1]);
+        let high = val_f64(&arr[2]);
+        let low = val_f64(&arr[3]);
+        let close = val_f64(&arr[4]);
+        let vol = val_f64(&arr[6]);
+        let qvol = val_f64(&arr[7]);
+        page_out.push(Candle {
+            time: ts_ms / 1000,
+            open,
+            high,
+            low,
+            close,
+            volume: vol,
+            quote_volume: qvol,
+            taker_buy_volume: if close >= open { vol } else { 0.0 },
+            trades: 0,
+            global_volume: Some(vol),
+        });
+    }
+    Some((page_out, oldest, row_count))
+}
+
 pub async fn fetch_candles(
     client: &reqwest::Client,
     inst_id: &str,
@@ -91,74 +153,81 @@ pub async fn fetch_candles(
     let target = eff_limit.clamp(16, 4500);
     let pages = target.div_ceil(300).min(15);
     let mut all = Vec::with_capacity(target);
-    let mut cursor = after_ms;
 
-    for page in 0..pages {
-        let ep = if page == 0 && cursor.is_none() {
-            "candles"
-        } else {
-            "history-candles"
-        };
-        let page_lim = (target - all.len()).min(300);
-        let mut url = format!(
-            "{OKX_BASE}/market/{ep}?instId={}&bar={bar}&limit={page_lim}",
-            urlencoding::encode(inst_id)
-        );
-        if let Some(a) = cursor {
-            url.push_str(&format!("&after={a}"));
-        }
-        let Ok(resp) = client.get(&url).send().await else {
-            break;
-        };
-        let Ok(raw) = resp.json::<Value>().await else {
-            break;
-        };
-        if raw.get("code").and_then(|v| v.as_str()) != Some("0") {
-            break;
-        }
-        let Some(rows) = raw.get("data").and_then(|v| v.as_array()) else {
-            break;
-        };
-        if rows.is_empty() {
-            break;
-        }
-        let mut oldest = i64::MAX;
-        for row in rows {
-            let Some(arr) = row.as_array() else { continue };
-            if arr.len() < 8 {
-                continue;
+    // Fixed-duration intervals can be paginated in bounded parallel waves (~5x faster than sequential).
+    let step_ms = if eff_interval != "1M" {
+        crate::types::parse_timeframe_seconds(eff_interval).map(|s| s * 1000)
+    } else {
+        None
+    };
+
+    if pages > 1
+        && let Some(step) = step_ms
+    {
+        let anchor_ms = after_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+        let stride_ms = step.saturating_mul(298);
+        const WAVE_SIZE: usize = 5;
+        let mut page_idx = 0usize;
+        while page_idx < pages && all.len() < target {
+            let wave_end = (page_idx + WAVE_SIZE).min(pages);
+            let mut futs = Vec::with_capacity(wave_end - page_idx);
+            for p in page_idx..wave_end {
+                let page_lim = if p + 1 == pages {
+                    (target.saturating_sub(p * 298)).clamp(30, 300)
+                } else {
+                    300
+                };
+                let (ep, cursor) = if p == 0 && after_ms.is_none() {
+                    ("candles", None)
+                } else {
+                    let c = anchor_ms.saturating_sub(stride_ms.saturating_mul(p as i64));
+                    ("history-candles", Some(c))
+                };
+                futs.push(fetch_okx_page(client, inst_id, bar, ep, page_lim, cursor));
             }
-            let ts_ms = arr[0]
-                .as_str()
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or(0);
-            if ts_ms <= 0 {
-                continue;
+            let wave_results = futures_util::future::join_all(futs).await;
+            let mut hit_inception = false;
+            for res in wave_results {
+                match res {
+                    Some((bars, _, count)) => {
+                        if count < 20 {
+                            hit_inception = true;
+                        }
+                        all.extend(bars);
+                    }
+                    None => {
+                        hit_inception = true;
+                    }
+                }
             }
-            oldest = oldest.min(ts_ms);
-            let open = val_f64(&arr[1]);
-            let high = val_f64(&arr[2]);
-            let low = val_f64(&arr[3]);
-            let close = val_f64(&arr[4]);
-            let vol = val_f64(&arr[6]);
-            let qvol = val_f64(&arr[7]);
-            all.push(Candle {
-                time: ts_ms / 1000,
-                open,
-                high,
-                low,
-                close,
-                volume: vol,
-                quote_volume: qvol,
-                taker_buy_volume: if close >= open { vol } else { 0.0 },
-                trades: 0,
-                global_volume: Some(vol),
-            });
+            if hit_inception {
+                break;
+            }
+            page_idx = wave_end;
         }
-        if rows.len() < 20 || oldest == i64::MAX || Some(oldest) == cursor || all.len() >= target {
-            break;
+    } else {
+        let mut cursor = after_ms;
+        for page in 0..pages {
+            let ep = if page == 0 && cursor.is_none() {
+                "candles"
+            } else {
+                "history-candles"
+            };
+            let page_lim = (target - all.len()).min(300);
+            let Some((bars, oldest, row_count)) =
+                fetch_okx_page(client, inst_id, bar, ep, page_lim, cursor).await
+            else {
+                break;
+            };
+            if row_count == 0 {
+                break;
+            }
+            all.extend(bars);
+            if row_count < 20 || oldest == i64::MAX || Some(oldest) == cursor || all.len() >= target {
+                break;
+            }
+            cursor = Some(oldest);
         }
-        cursor = Some(oldest);
     }
 
     all.sort_by_key(|c| c.time);

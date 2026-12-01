@@ -2,11 +2,32 @@ use crate::types::{AssetClass, MarketInfo};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 static STREAM_ICONS: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
+static FAILED_LOGOS: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
 fn stream_map() -> &'static RwLock<HashMap<String, String>> {
     STREAM_ICONS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn failed_map() -> &'static RwLock<HashMap<String, Instant>> {
+    FAILED_LOGOS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn is_negatively_cached(slug: &str) -> bool {
+    failed_map()
+        .read()
+        .ok()
+        .and_then(|m| m.get(slug).copied())
+        .is_some_and(|at| at.elapsed() < NEGATIVE_CACHE_TTL)
+}
+
+fn mark_negative(slug: &str) {
+    if let Ok(mut m) = failed_map().write() {
+        m.insert(slug.to_string(), Instant::now());
+    }
 }
 
 /// Registers an official token `image_url` returned directly by a live market data stream
@@ -180,7 +201,7 @@ async fn download_valid_image(client: &reqwest::Client, url: &str) -> Option<Vec
     let resp = client
         .get(url)
         .header("User-Agent", "OmaCharts/1.0")
-        .timeout(std::time::Duration::from_secs(6))
+        .timeout(std::time::Duration::from_secs(4))
         .send()
         .await
         .ok()?;
@@ -201,7 +222,7 @@ async fn lookup_coingecko_logo_url(client: &reqwest::Client, base_asset: &str) -
     let resp = client
         .get(&url)
         .header("User-Agent", "OmaCharts/1.0")
-        .timeout(std::time::Duration::from_secs(6))
+        .timeout(std::time::Duration::from_secs(4))
         .send()
         .await
         .ok()?;
@@ -238,6 +259,9 @@ pub async fn ensure_official_logo(
     if let Some(existing) = cached_logo_path(cache_dir, &slug) {
         return Some(existing);
     }
+    if is_negatively_cached(&slug) {
+        return None;
+    }
     let _ = std::fs::create_dir_all(cache_dir);
     let dest = cache_dir.join(format!("{slug}.png"));
 
@@ -268,5 +292,6 @@ pub async fn ensure_official_logo(
         }
     }
 
+    mark_negative(&slug);
     None
 }

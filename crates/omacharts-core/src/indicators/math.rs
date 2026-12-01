@@ -1,5 +1,6 @@
 use crate::indicators::{EmaConfig, PriceSource};
 use crate::types::Candle;
+use std::collections::VecDeque;
 
 pub fn extract_source(c: &Candle, src: PriceSource) -> f64 {
     match src {
@@ -151,40 +152,65 @@ pub fn calc_rsi(closes: &[f64], period: usize) -> Vec<Option<f64>> {
     out
 }
 
-pub fn calc_stoch_rsi(
-    closes: &[f64],
-    rsi_len: usize,
+pub fn calc_stoch_rsi_from_rsi(
+    rsi: &[Option<f64>],
     stoch_len: usize,
     smooth_k: usize,
     smooth_d: usize,
 ) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
-    let rsi = calc_rsi(closes, rsi_len);
-    let n = closes.len();
-    let mut raw = vec![None; n];
-    if stoch_len == 0 {
+    let n = rsi.len();
+    if stoch_len == 0 || n == 0 {
         return (vec![None; n], vec![None; n]);
     }
+    let mut raw = vec![None; n];
+    let mut max_dq: VecDeque<(usize, f64)> = VecDeque::with_capacity(stoch_len);
+    let mut min_dq: VecDeque<(usize, f64)> = VecDeque::with_capacity(stoch_len);
+    let mut valid_streak = 0usize;
+
     for i in 0..n {
-        let Some(cur) = rsi[i] else { continue };
-        if i + 1 < stoch_len {
+        let Some(cur) = rsi[i].filter(|x| x.is_finite()) else {
+            max_dq.clear();
+            min_dq.clear();
+            valid_streak = 0;
             continue;
-        }
-        let mut hi = f64::NEG_INFINITY;
-        let mut lo = f64::INFINITY;
-        let mut ok = true;
-        for j in (i + 1 - stoch_len)..=i {
-            match rsi[j] {
-                Some(v) => {
-                    if v > hi { hi = v; }
-                    if v < lo { lo = v; }
-                }
-                None => {
-                    ok = false;
-                    break;
-                }
+        };
+        valid_streak += 1;
+        let window_start = i.saturating_add(1).saturating_sub(stoch_len);
+        while let Some(&(idx, _)) = max_dq.front() {
+            if idx < window_start {
+                max_dq.pop_front();
+            } else {
+                break;
             }
         }
-        if ok {
+        while let Some(&(_, v)) = max_dq.back() {
+            if v <= cur {
+                max_dq.pop_back();
+            } else {
+                break;
+            }
+        }
+        max_dq.push_back((i, cur));
+
+        while let Some(&(idx, _)) = min_dq.front() {
+            if idx < window_start {
+                min_dq.pop_front();
+            } else {
+                break;
+            }
+        }
+        while let Some(&(_, v)) = min_dq.back() {
+            if v >= cur {
+                min_dq.pop_back();
+            } else {
+                break;
+            }
+        }
+        min_dq.push_back((i, cur));
+
+        if valid_streak >= stoch_len {
+            let hi = max_dq.front().map(|&(_, v)| v).unwrap_or(cur);
+            let lo = min_dq.front().map(|&(_, v)| v).unwrap_or(cur);
             let span = hi - lo;
             raw[i] = Some(if span == 0.0 {
                 50.0
@@ -196,6 +222,17 @@ pub fn calc_stoch_rsi(
     let k = calc_sma(&raw, smooth_k);
     let d = calc_sma(&k, smooth_d);
     (k, d)
+}
+
+pub fn calc_stoch_rsi(
+    closes: &[f64],
+    rsi_len: usize,
+    stoch_len: usize,
+    smooth_k: usize,
+    smooth_d: usize,
+) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
+    let rsi = calc_rsi(closes, rsi_len);
+    calc_stoch_rsi_from_rsi(&rsi, stoch_len, smooth_k, smooth_d)
 }
 
 pub fn compute_ema_series(candles: &[Candle], cfg: &EmaConfig) -> Vec<Option<f64>> {

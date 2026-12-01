@@ -13,11 +13,24 @@ use crate::types::{
     badge_color_for_asset, f64_ord::TickSize, resample_candles, resolve_base_interval,
 };
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+const CATALOG_TTL: Duration = Duration::from_secs(20 * 60);
+const CATALOG_PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
+const TICKER_CACHE_TTL: Duration = Duration::from_secs(8);
+
+struct CatalogState {
+    entries: Arc<Vec<MarketInfo>>,
+    fetched_at: Option<Instant>,
+}
 
 #[derive(Clone)]
 pub struct MarketEngine {
     client: reqwest::Client,
+    catalog: Arc<RwLock<CatalogState>>,
+    catalog_refresh_lock: Arc<tokio::sync::Mutex<()>>,
+    ticker_cache: Arc<RwLock<HashMap<String, (Instant, TickerSnapshot)>>>,
 }
 
 impl Default for MarketEngine {
@@ -29,44 +42,104 @@ impl Default for MarketEngine {
 impl MarketEngine {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(12))
+            .connect_timeout(Duration::from_secs(4))
+            .timeout(Duration::from_secs(10))
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(30))
             .user_agent("OmaCharts/0.1")
             .build()
             .expect("HTTP client builds");
-        Self { client }
+        let curated = Arc::new(yahoo::curated_tradfi_markets());
+        Self {
+            client,
+            catalog: Arc::new(RwLock::new(CatalogState {
+                entries: curated,
+                fetched_at: None,
+            })),
+            catalog_refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
+            ticker_cache: Arc::new(RwLock::new(HashMap::new())),
+        }
     }
 
     pub fn client(&self) -> &reqwest::Client {
         &self.client
     }
 
+    /// Returns the currently cached catalog immediately without any network I/O.
+    pub fn cached_catalog(&self) -> Arc<Vec<MarketInfo>> {
+        self.catalog
+            .read()
+            .map(|c| Arc::clone(&c.entries))
+            .unwrap_or_else(|_| Arc::new(yahoo::curated_tradfi_markets()))
+    }
+
+    fn is_catalog_fresh(&self) -> bool {
+        self.catalog
+            .read()
+            .ok()
+            .and_then(|c| c.fetched_at.map(|t| t.elapsed() < CATALOG_TTL && c.entries.len() > 25))
+            .unwrap_or(false)
+    }
+
+    /// Resolves a market key instantaneously from the in-memory catalog (or smart built-in defaults)
+    /// without blocking on multi-exchange discovery HTTP requests.
+    pub fn resolve_market_fast(&self, key: &str) -> MarketInfo {
+        let cached = self.cached_catalog();
+        Self::resolve_market_key(key, &cached)
+    }
+
     /// Loads the combined free multi-market catalog across Strike, Hyperliquid, Kraken, Coinbase,
     /// OKX, Cardano DEXs (GeckoTerminal), and global TradFi (Yahoo Finance).
+    /// Cached in memory for 20 minutes with single-flight coalescing and per-provider timeouts.
     pub async fn load_catalog(&self) -> Vec<MarketInfo> {
+        if self.is_catalog_fresh() {
+            return (*self.cached_catalog()).clone();
+        }
+        let _guard = self.catalog_refresh_lock.lock().await;
+        if self.is_catalog_fresh() {
+            return (*self.cached_catalog()).clone();
+        }
+
         let (st, hl, kr, cb, gt_ada) = tokio::join!(
-            strike::fetch_markets(&self.client),
-            hyperliquid::fetch_markets(&self.client),
-            kraken::fetch_markets(&self.client),
-            coinbase::fetch_markets(&self.client),
-            geckoterminal::fetch_top_pools(&self.client, "cardano"),
+            tokio::time::timeout(CATALOG_PROVIDER_TIMEOUT, strike::fetch_markets(&self.client)),
+            tokio::time::timeout(CATALOG_PROVIDER_TIMEOUT, hyperliquid::fetch_markets(&self.client)),
+            tokio::time::timeout(CATALOG_PROVIDER_TIMEOUT, kraken::fetch_markets(&self.client)),
+            tokio::time::timeout(CATALOG_PROVIDER_TIMEOUT, coinbase::fetch_markets(&self.client)),
+            tokio::time::timeout(
+                CATALOG_PROVIDER_TIMEOUT,
+                geckoterminal::fetch_top_pools(&self.client, "cardano"),
+            ),
         );
 
-        let mut all = Vec::new();
-        if let Ok(list) = st {
+        let mut all = Vec::with_capacity(1024);
+        let mut any_remote = false;
+        if let Ok(Ok(list)) = st {
+            any_remote = true;
             all.extend(list);
         }
         all.extend(yahoo::curated_tradfi_markets());
-        if let Ok(list) = gt_ada {
+        if let Ok(Ok(list)) = gt_ada {
+            any_remote = true;
             all.extend(list);
         }
-        if let Ok(list) = hl {
+        if let Ok(Ok(list)) = hl {
+            any_remote = true;
             all.extend(list);
         }
-        if let Ok(list) = kr {
+        if let Ok(Ok(list)) = kr {
+            any_remote = true;
             all.extend(list);
         }
-        if let Ok(list) = cb {
+        if let Ok(Ok(list)) = cb {
+            any_remote = true;
             all.extend(list);
+        }
+
+        if any_remote
+            && let Ok(mut state) = self.catalog.write()
+        {
+            state.entries = Arc::new(all.clone());
+            state.fetched_at = Some(Instant::now());
         }
         all
     }
@@ -124,6 +197,19 @@ impl MarketEngine {
         limit: usize,
         end_time_ms: Option<i64>,
     ) -> Result<Vec<Candle>, String> {
+        self.fetch_candles_ex(market, timeframe, strike_price_type, limit, end_time_ms, true)
+            .await
+    }
+
+    pub async fn fetch_candles_ex(
+        &self,
+        market: &MarketInfo,
+        timeframe: &str,
+        strike_price_type: StrikePriceType,
+        limit: usize,
+        end_time_ms: Option<i64>,
+        allow_prelaunch_backfill: bool,
+    ) -> Result<Vec<Candle>, String> {
         let (base_tf, factor) = resolve_base_interval(timeframe);
         let min_lim = if limit <= 30 { 16 } else { 100 };
         let base_limit = (limit * factor).clamp(min_lim, 4500);
@@ -160,7 +246,10 @@ impl MarketEngine {
 
                 // If Strike hit its inception floor (fewer bars than requested), stitch earlier
                 // pre-launch history seamlessly from OKX (crypto) or Yahoo Finance (TradFi)!
-                if limit > 30 && primary.len() < base_limit.saturating_sub(200) {
+                if allow_prelaunch_backfill
+                    && limit > 30
+                    && primary.len() < base_limit.saturating_sub(200)
+                {
                     let cutoff_sec = primary
                         .first()
                         .map(|c| c.time)
@@ -271,10 +360,11 @@ impl MarketEngine {
                 .await?
             }
             ProviderId::Yahoo => {
-                let (bars, _) = yahoo::fetch_candles_window(
+                let (bars, _) = yahoo::fetch_candles_window_with_limit(
                     &self.client,
                     &market.symbol,
                     base_tf,
+                    base_limit,
                     end_time_ms,
                 )
                 .await?;
@@ -302,18 +392,30 @@ impl MarketEngine {
         let (prov_str, sym) = key.split_once(':').unwrap_or(("strike", key));
         let provider = ProviderId::parse(prov_str).unwrap_or(ProviderId::Strike);
         let base = sym.split('-').next().unwrap_or(sym);
-        let (tick, dec) = match base {
-            "NIGHT" => (0.000001, 6),
-            "ADA" => (0.00001, 5),
-            "BTC" => (0.1, 1),
-            _ => (0.01, 2),
+        let (tick, dec, friendly) = match base {
+            "NIGHT" => (0.000001, 6, "Midnight"),
+            "ADA" => (0.00001, 5, "Cardano"),
+            "BTC" => (0.1, 1, "Bitcoin"),
+            "SOL" => (0.01, 2, "Solana"),
+            "ETH" => (0.01, 2, "Ethereum"),
+            "XRP" => (0.0001, 4, "Ripple"),
+            "SUI" => (0.0001, 4, "Sui"),
+            "DOGE" => (0.00001, 5, "Dogecoin"),
+            "HYPE" => (0.001, 3, "Hyperliquid"),
+            "XAU" => (0.1, 2, "Gold"),
+            "XAG" => (0.005, 3, "Silver"),
+            _ => (0.01, 2, sym),
         };
         MarketInfo {
             provider,
             symbol: sym.to_string(),
             base_asset: base.to_string(),
             quote_asset: "USD".to_string(),
-            display_name: sym.to_string(),
+            display_name: if provider == ProviderId::Strike {
+                friendly.to_string()
+            } else {
+                sym.to_string()
+            },
             asset_class: match provider {
                 ProviderId::Yahoo => AssetClass::Equity,
                 ProviderId::GeckoTerminal => AssetClass::OnChainDex,
@@ -334,74 +436,122 @@ impl MarketEngine {
     }
 
     /// Fast parallel quote fetcher powering both Desktop Watchlist and the Android Home Screen Widget.
+    /// Uses a short 8-second in-memory TTL cache and fetches all non-Strike markets concurrently.
     pub async fn fetch_widget_tickers(
         &self,
         market_keys: &[String],
         catalog: &[MarketInfo],
     ) -> Vec<TickerSnapshot> {
-        let has_strike = market_keys.iter().any(|k| k.starts_with("strike:"));
-        let strike_map: HashMap<String, TickerSnapshot> = if has_strike {
-            strike::fetch_all_tickers(&self.client, catalog)
-                .await
-                .unwrap_or_default()
-        } else {
-            HashMap::new()
-        };
-
-        let mut out = Vec::with_capacity(market_keys.len());
-        for key in market_keys {
-            if let Some(snap) = strike_map.get(key) {
-                out.push(snap.clone());
-                continue;
+        let mut resolved: HashMap<String, TickerSnapshot> = HashMap::with_capacity(market_keys.len());
+        let mut missing: Vec<String> = Vec::new();
+        if let Ok(cache) = self.ticker_cache.read() {
+            for key in market_keys {
+                if let Some((at, snap)) = cache.get(key)
+                    && at.elapsed() < TICKER_CACHE_TTL
+                {
+                    resolved.insert(key.clone(), snap.clone());
+                } else {
+                    missing.push(key.clone());
+                }
             }
-            let info = Self::resolve_market_key(key, catalog);
-            match info.provider {
-                ProviderId::Yahoo => {
-                    if let Ok((_, Some(snap))) =
-                        yahoo::fetch_candles(&self.client, &info.symbol, "1d").await
-                    {
-                        out.push(snap);
+        } else {
+            missing.extend(market_keys.iter().cloned());
+        }
+
+        if !missing.is_empty() {
+            let has_strike = missing.iter().any(|k| k.starts_with("strike:"));
+            let strike_fut = async {
+                if has_strike {
+                    strike::fetch_all_tickers(&self.client, catalog)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    HashMap::new()
+                }
+            };
+
+            let non_strike_keys: Vec<String> = missing
+                .iter()
+                .filter(|k| !k.starts_with("strike:"))
+                .cloned()
+                .collect();
+
+            let non_strike_futs = non_strike_keys.iter().map(|key| {
+                let info = Self::resolve_market_key(key, catalog);
+                let key_owned = key.clone();
+                async move {
+                    let snap = match info.provider {
+                        ProviderId::Yahoo => yahoo::fetch_quote(&self.client, &info.symbol).await.ok(),
+                        _ => self
+                            .fetch_candles_ex(&info, "1h", StrikePriceType::Mark, 26, None, false)
+                            .await
+                            .ok()
+                            .and_then(|bars| {
+                                let last = bars.last()?;
+                                let open = bars.first().map(|b| b.open).unwrap_or(last.open);
+                                let change = last.close - open;
+                                let pct = if open > 0.0 {
+                                    (change / open) * 100.0
+                                } else {
+                                    0.0
+                                };
+                                let hi = bars.iter().map(|b| b.high).fold(f64::NEG_INFINITY, f64::max);
+                                let lo = bars.iter().map(|b| b.low).fold(f64::INFINITY, f64::min);
+                                let qv: f64 = bars.iter().map(|b| b.quote_volume).sum();
+                                Some(TickerSnapshot {
+                                    market_key: info.key(),
+                                    provider: info.provider,
+                                    symbol: info.symbol.clone(),
+                                    display_name: info.display_name.clone(),
+                                    last_price: last.close,
+                                    open_24h: open,
+                                    high_24h: hi,
+                                    low_24h: lo,
+                                    change_24h: change,
+                                    change_pct_24h: pct,
+                                    quote_volume_24h: qv,
+                                    mark_price: None,
+                                    index_price: None,
+                                    funding_rate: None,
+                                    price_decimals: info.price_decimals,
+                                    badge_color: info.badge_color.clone(),
+                                    updated_at_sec: chrono::Utc::now().timestamp(),
+                                })
+                            }),
+                    };
+                    (key_owned, snap)
+                }
+            });
+
+            let (strike_map, non_strike_res) = tokio::join!(
+                strike_fut,
+                futures_util::future::join_all(non_strike_futs)
+            );
+
+            let now = Instant::now();
+            if let Ok(mut cache) = self.ticker_cache.write() {
+                for (k, snap) in &strike_map {
+                    cache.insert(k.clone(), (now, snap.clone()));
+                }
+                for (k, snap_opt) in &non_strike_res {
+                    if let Some(snap) = snap_opt {
+                        cache.insert(k.clone(), (now, snap.clone()));
                     }
                 }
-                _ => {
-                    if let Ok(bars) = self
-                        .fetch_candles(&info, "1h", StrikePriceType::Mark, 26, None)
-                        .await
-                        && let Some(last) = bars.last()
-                    {
-                        let open = bars.first().map(|b| b.open).unwrap_or(last.open);
-                        let change = last.close - open;
-                        let pct = if open > 0.0 {
-                            (change / open) * 100.0
-                        } else {
-                            0.0
-                        };
-                        let hi = bars.iter().map(|b| b.high).fold(f64::NEG_INFINITY, f64::max);
-                        let lo = bars.iter().map(|b| b.low).fold(f64::INFINITY, f64::min);
-                        let qv: f64 = bars.iter().map(|b| b.quote_volume).sum();
-                        out.push(TickerSnapshot {
-                            market_key: info.key(),
-                            provider: info.provider,
-                            symbol: info.symbol.clone(),
-                            display_name: info.display_name.clone(),
-                            last_price: last.close,
-                            open_24h: open,
-                            high_24h: hi,
-                            low_24h: lo,
-                            change_24h: change,
-                            change_pct_24h: pct,
-                            quote_volume_24h: qv,
-                            mark_price: None,
-                            index_price: None,
-                            funding_rate: None,
-                            price_decimals: info.price_decimals,
-                            badge_color: info.badge_color.clone(),
-                            updated_at_sec: chrono::Utc::now().timestamp(),
-                        });
-                    }
+            }
+            for (k, snap) in strike_map {
+                resolved.insert(k, snap);
+            }
+            for (k, snap_opt) in non_strike_res {
+                if let Some(snap) = snap_opt {
+                    resolved.insert(k, snap);
                 }
             }
         }
-        out
+
+        market_keys
+            .iter()
+            .filter_map(|k| resolved.get(k).cloned())
+            .collect()
     }
 }

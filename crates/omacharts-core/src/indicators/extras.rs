@@ -4,6 +4,7 @@ use crate::indicators::{
     RsiPaneConfig, SmaConfig, SqueezeConfig, StochRsiPaneConfig, SupertrendConfig, VwapConfig,
 };
 use crate::types::Candle;
+use std::collections::VecDeque;
 
 // ==================== SHARED TRUE RANGE / ATR / STDEV ====================
 
@@ -68,14 +69,27 @@ fn rolling_highest(values: &[f64], period: usize) -> Vec<Option<f64>> {
     if period == 0 || n < period {
         return out;
     }
-    for i in (period - 1)..n {
-        let mut hi = f64::NEG_INFINITY;
-        for &v in &values[(i + 1 - period)..=i] {
-            if v > hi {
-                hi = v;
+    let mut dq: VecDeque<(usize, f64)> = VecDeque::with_capacity(period);
+    for (i, &v) in values.iter().enumerate() {
+        let win_start = i.saturating_add(1).saturating_sub(period);
+        while let Some(&(idx, _)) = dq.front() {
+            if idx < win_start {
+                dq.pop_front();
+            } else {
+                break;
             }
         }
-        out[i] = Some(hi);
+        while let Some(&(_, back)) = dq.back() {
+            if back <= v {
+                dq.pop_back();
+            } else {
+                break;
+            }
+        }
+        dq.push_back((i, v));
+        if i + 1 >= period {
+            out[i] = dq.front().map(|&(_, hi)| hi);
+        }
     }
     out
 }
@@ -86,14 +100,27 @@ fn rolling_lowest(values: &[f64], period: usize) -> Vec<Option<f64>> {
     if period == 0 || n < period {
         return out;
     }
-    for i in (period - 1)..n {
-        let mut lo = f64::INFINITY;
-        for &v in &values[(i + 1 - period)..=i] {
-            if v < lo {
-                lo = v;
+    let mut dq: VecDeque<(usize, f64)> = VecDeque::with_capacity(period);
+    for (i, &v) in values.iter().enumerate() {
+        let win_start = i.saturating_add(1).saturating_sub(period);
+        while let Some(&(idx, _)) = dq.front() {
+            if idx < win_start {
+                dq.pop_front();
+            } else {
+                break;
             }
         }
-        out[i] = Some(lo);
+        while let Some(&(_, back)) = dq.back() {
+            if back >= v {
+                dq.pop_back();
+            } else {
+                break;
+            }
+        }
+        dq.push_back((i, v));
+        if i + 1 >= period {
+            out[i] = dq.front().map(|&(_, lo)| lo);
+        }
     }
     out
 }
