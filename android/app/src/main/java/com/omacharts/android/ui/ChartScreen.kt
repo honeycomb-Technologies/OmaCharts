@@ -927,8 +927,12 @@ fun ChartScreen(
                                                 viewport.onContainerWidthChanged(oldW, newW, latestCandles.size)
                                             }
                                             plotSize = newSz
-                                        }
-                                        .pointerInput(Unit) {
+                                        },
+                                ) {
+                                    Canvas(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .pointerInput(Unit) {
                                             var lastTapMs = 0L
                                             var lastTapPos = Offset.Zero
 
@@ -1325,8 +1329,7 @@ fun ChartScreen(
                                                 }
                                             }
                                         },
-                                ) {
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                    ) {
                                         if (projection != null) {
                                             drawMainPricePane(
                                                 bundle = data,
@@ -1460,33 +1463,6 @@ fun ChartScreen(
                                             modifier = Modifier
                                                 .align(Alignment.TopStart)
                                                 .padding(start = 6.dp, top = 46.dp),
-                                        )
-                                    }
-
-                                    // Condensed Floating Post-Placement Drawing Edit Bar + Popout HSV Color Wheel + Set Alarm
-                                    val selectedDrawing = localDrawings.firstOrNull { it.id == selectedDrawingId }
-                                    if (selectedDrawing != null) {
-                                        val drwAlarmCount = data?.alerts.orEmpty().count {
-                                            it.isArmed() && it.targetDrawingId() == selectedDrawing.id
-                                        }
-                                        FloatingDrawingEditBar(
-                                            drawing = selectedDrawing,
-                                            armedAlertCount = drwAlarmCount,
-                                            palette = palette,
-                                            onUpdate = { updated -> commitDrawing(updated, selectAfter = true) },
-                                            onSetAlarm = {
-                                                alarmSeed = AlarmSheetSeed(
-                                                    targetTab = MobileAlarmTargetTab.DRAWING,
-                                                    drawingId = selectedDrawing.id,
-                                                    openTab = 0,
-                                                )
-                                                showAlertsSheet = true
-                                            },
-                                            onDelete = { deleteSelectedDrawing(selectedDrawing.id) },
-                                            onClose = { selectedDrawingId = null },
-                                            modifier = Modifier
-                                                .align(Alignment.BottomCenter)
-                                                .padding(horizontal = 8.dp, vertical = 8.dp),
                                         )
                                     }
                                 }
@@ -1918,6 +1894,35 @@ fun ChartScreen(
                                 }
                             }
                         }
+
+                        // Full-width Floating Drawing Edit Bar + HSV Color Wheel + Set Alarm
+                        // Placed outside the Canvas Box so touches never leak to chart hit-testing,
+                        // and spanning full width (including over Y-axis) so controls never squish or clip!
+                        val selectedDrawing = localDrawings.firstOrNull { it.id == selectedDrawingId }
+                        if (selectedDrawing != null) {
+                            val drwAlarmCount = data.alerts.count {
+                                it.isArmed() && it.targetDrawingId() == selectedDrawing.id
+                            }
+                            FloatingDrawingEditBar(
+                                drawing = selectedDrawing,
+                                armedAlertCount = drwAlarmCount,
+                                palette = palette,
+                                onUpdate = { updated -> commitDrawing(updated, selectAfter = true) },
+                                onSetAlarm = {
+                                    alarmSeed = AlarmSheetSeed(
+                                        targetTab = MobileAlarmTargetTab.DRAWING,
+                                        drawingId = selectedDrawing.id,
+                                        openTab = 0,
+                                    )
+                                    showAlertsSheet = true
+                                },
+                                onDelete = { deleteSelectedDrawing(selectedDrawing.id) },
+                                onClose = { selectedDrawingId = null },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(start = 8.dp, end = 8.dp, bottom = X_AXIS_HEIGHT + 10.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -2243,8 +2248,8 @@ private fun OscillatorPaneRow(
                 )
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onSettings),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2252,13 +2257,13 @@ private fun OscillatorPaneRow(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "Settings",
                         tint = palette.textMuted.copy(alpha = 0.85f),
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2266,7 +2271,7 @@ private fun OscillatorPaneRow(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Remove",
                         tint = palette.textMuted.copy(alpha = 0.85f),
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
