@@ -178,6 +178,9 @@ fun ChartScreen(
     var undoStack by remember { mutableStateOf<List<List<DrawingDto>>>(emptyList()) }
     var activeTool by remember { mutableStateOf(MobileDrawingTool.CURSOR) }
     var selectedDrawingId by remember { mutableStateOf<String?>(null) }
+    var openEditPopover by remember(selectedDrawingId) { mutableStateOf(EditBarPopover.NONE) }
+    var saveDrawingJob by remember { mutableStateOf<Job?>(null) }
+    val suppressDrawingSyncUntilMs = remember { LongArray(1) }
     var draftPreview by remember { mutableStateOf<DrawingDraftPreview?>(null) }
     var pendingAnchor1 by remember { mutableStateOf<ChartPt?>(null) }
     var pendingAnchor2 by remember { mutableStateOf<ChartPt?>(null) }
@@ -228,7 +231,11 @@ fun ChartScreen(
         if (fetched.triggeredAlerts.isNotEmpty()) {
             AlertNotificationHelper.showTriggeredAlarms(context, fetched.triggeredAlerts)
         }
-        if (draftPreview == null) {
+        // Never overwrite localDrawings during active editing, dragging, or recent local mutations!
+        val editingDrawings = draftPreview != null ||
+            selectedDrawingId != null ||
+            System.currentTimeMillis() < suppressDrawingSyncUntilMs[0]
+        if (!editingDrawings) {
             localDrawings = fetched.drawings
         }
         val nextCount = fetched.candles.size
@@ -339,29 +346,48 @@ fun ChartScreen(
         undoStack = (undoStack + listOf(localDrawings)).takeLast(20)
     }
 
-    fun commitDrawing(drawing: DrawingDto, selectAfter: Boolean = true) {
-        pushUndoSnapshot()
+    fun commitDrawing(
+        drawing: DrawingDto,
+        selectAfter: Boolean = true,
+        recordUndo: Boolean = true,
+        debounceMs: Long = 0L,
+    ) {
+        if (recordUndo) pushUndoSnapshot()
+        suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 6000L
         localDrawings = localDrawings.filterNot { it.id == drawing.id } + drawing
         if (selectAfter) selectedDrawingId = drawing.id
-        scope.launch { OmaCoreBridge.saveDrawing(context, drawing) }
+        saveDrawingJob?.cancel()
+        saveDrawingJob = scope.launch {
+            if (debounceMs > 0L) delay(debounceMs)
+            OmaCoreBridge.saveDrawing(context, drawing)
+            suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 2500L
+        }
     }
 
     fun deleteSelectedDrawing(id: String) {
         pushUndoSnapshot()
+        suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 6000L
         localDrawings = localDrawings.filterNot { it.id == id }
         if (selectedDrawingId == id) selectedDrawingId = null
-        scope.launch { OmaCoreBridge.removeDrawing(context, id) }
+        saveDrawingJob?.cancel()
+        scope.launch {
+            OmaCoreBridge.removeDrawing(context, id)
+            suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 2500L
+        }
     }
 
     fun undoLastDrawingChange() {
         val prev = undoStack.lastOrNull() ?: return
         undoStack = undoStack.dropLast(1)
+        suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 6000L
         val removedIds = localDrawings.map { it.id }.toSet() - prev.map { it.id }.toSet()
         localDrawings = prev
         selectedDrawingId = null
+        saveDrawingJob?.cancel()
         scope.launch {
             removedIds.forEach { OmaCoreBridge.removeDrawing(context, it) }
             prev.forEach { OmaCoreBridge.saveDrawing(context, it) }
+            suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 2500L
         }
     }
 
@@ -857,6 +883,7 @@ fun ChartScreen(
                     onUndo = { undoLastDrawingChange() },
                     onClearAll = {
                         pushUndoSnapshot()
+                        suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 6000L
                         localDrawings = emptyList()
                         selectedDrawingId = null
                         scope.launch { OmaCoreBridge.clearAllDrawings(context, marketKey) }
@@ -866,8 +893,11 @@ fun ChartScreen(
 
             HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
+            val selectedDrawing = localDrawings.firstOrNull { it.id == selectedDrawingId }
+
             // ==================== MAIN BODY: GROUPED RAIL + CHART + AXES ====================
-            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                Row(modifier = Modifier.fillMaxSize()) {
                 if (isWideUnfolded) {
                     AdaptiveGroupedDrawingRail(
                         activeTool = activeTool,
@@ -891,6 +921,7 @@ fun ChartScreen(
                         onUndo = { undoLastDrawingChange() },
                         onClearAll = {
                             pushUndoSnapshot()
+                            suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 6000L
                             localDrawings = emptyList()
                             selectedDrawingId = null
                             scope.launch { OmaCoreBridge.clearAllDrawings(context, marketKey) }
@@ -1235,7 +1266,11 @@ fun ChartScreen(
                                                     val finalD = localDrawings.firstOrNull { it.id == dragDrawingId }
                                                     if (finalD != null) {
                                                         pushUndoSnapshot()
-                                                        scope.launch { OmaCoreBridge.saveDrawing(context, finalD) }
+                                                        suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 6000L
+                                                        scope.launch {
+                                                            OmaCoreBridge.saveDrawing(context, finalD)
+                                                            suppressDrawingSyncUntilMs[0] = System.currentTimeMillis() + 2500L
+                                                        }
                                                     }
                                                     return@awaitEachGesture
                                                 }
@@ -1894,37 +1929,89 @@ fun ChartScreen(
                                 }
                             }
                         }
-
-                        // Full-width Floating Drawing Edit Bar + HSV Color Wheel + Set Alarm
-                        // Placed outside the Canvas Box so touches never leak to chart hit-testing,
-                        // and spanning full width (including over Y-axis) so controls never squish or clip!
-                        val selectedDrawing = localDrawings.firstOrNull { it.id == selectedDrawingId }
-                        if (selectedDrawing != null) {
-                            val drwAlarmCount = data.alerts.count {
-                                it.isArmed() && it.targetDrawingId() == selectedDrawing.id
-                            }
-                            FloatingDrawingEditBar(
-                                drawing = selectedDrawing,
-                                armedAlertCount = drwAlarmCount,
-                                palette = palette,
-                                onUpdate = { updated -> commitDrawing(updated, selectAfter = true) },
-                                onSetAlarm = {
-                                    alarmSeed = AlarmSheetSeed(
-                                        targetTab = MobileAlarmTargetTab.DRAWING,
-                                        drawingId = selectedDrawing.id,
-                                        openTab = 0,
-                                    )
-                                    showAlertsSheet = true
-                                },
-                                onDelete = { deleteSelectedDrawing(selectedDrawing.id) },
-                                onClose = { selectedDrawingId = null },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(start = 8.dp, end = 8.dp, bottom = X_AXIS_HEIGHT + 10.dp),
-                            )
-                        }
                     }
                 }
+                }
+
+                // Popover (Color Wheel / Width / Style) floats cleanly above the bottom edit dock
+                if (selectedDrawing != null && openEditPopover != EditBarPopover.NONE) {
+                    DrawingEditPopoverOverlay(
+                        drawing = selectedDrawing,
+                        openPopover = openEditPopover,
+                        palette = palette,
+                        onColorChangeLive = { hex ->
+                            commitDrawing(
+                                drawing = selectedDrawing.copy(color = hex),
+                                selectAfter = true,
+                                recordUndo = false,
+                                debounceMs = 150L,
+                            )
+                        },
+                        onUpdate = { updated ->
+                            commitDrawing(updated, selectAfter = true, recordUndo = true, debounceMs = 0L)
+                        },
+                        onDismissPopover = {
+                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
+                                commitDrawing(latest, selectAfter = true, recordUndo = false, debounceMs = 0L)
+                            }
+                            openEditPopover = EditBarPopover.NONE
+                        },
+                    )
+                }
+            }
+
+            // Dedicated NON-OVERLAPPING bottom Drawing Edit Dock (completely outside Canvas!)
+            if (selectedDrawing != null) {
+                val drwAlarmCount = data?.alerts.orEmpty().count {
+                    it.isArmed() && it.targetDrawingId() == selectedDrawing.id
+                }
+                DrawingEditDockBar(
+                    drawing = selectedDrawing,
+                    openPopover = openEditPopover,
+                    armedAlertCount = drwAlarmCount,
+                    palette = palette,
+                    onTogglePopover = { target ->
+                        if (openEditPopover == EditBarPopover.COLOR_WHEEL && target != EditBarPopover.COLOR_WHEEL) {
+                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
+                                commitDrawing(latest, selectAfter = true, recordUndo = false, debounceMs = 0L)
+                            }
+                        }
+                        if (target == EditBarPopover.COLOR_WHEEL && openEditPopover != EditBarPopover.COLOR_WHEEL) {
+                            pushUndoSnapshot()
+                        }
+                        openEditPopover = if (openEditPopover == target) EditBarPopover.NONE else target
+                    },
+                    onToggleLock = {
+                        commitDrawing(
+                            drawing = selectedDrawing.copy(locked = !selectedDrawing.locked),
+                            selectAfter = true,
+                            recordUndo = true,
+                            debounceMs = 0L,
+                        )
+                    },
+                    onSetAlarm = {
+                        openEditPopover = EditBarPopover.NONE
+                        alarmSeed = AlarmSheetSeed(
+                            targetTab = MobileAlarmTargetTab.DRAWING,
+                            drawingId = selectedDrawing.id,
+                            openTab = 0,
+                        )
+                        showAlertsSheet = true
+                    },
+                    onDelete = {
+                        openEditPopover = EditBarPopover.NONE
+                        deleteSelectedDrawing(selectedDrawing.id)
+                    },
+                    onClose = {
+                        if (openEditPopover == EditBarPopover.COLOR_WHEEL) {
+                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
+                                commitDrawing(latest, selectAfter = false, recordUndo = false, debounceMs = 0L)
+                            }
+                        }
+                        openEditPopover = EditBarPopover.NONE
+                        selectedDrawingId = null
+                    },
+                )
             }
         }
 
