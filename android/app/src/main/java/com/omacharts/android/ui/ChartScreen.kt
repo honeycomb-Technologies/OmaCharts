@@ -74,7 +74,6 @@ fun ChartScreen(
     palette: OmaPalette,
     onTimeframeChange: (String) -> Unit,
     onOpenSymbolPicker: () -> Unit,
-    onCycleTheme: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -625,8 +624,6 @@ fun ChartScreen(
         else -> null
     }
 
-    val hasArmedAlerts = data?.alerts?.any { it.isArmed() } == true
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -648,8 +645,6 @@ fun ChartScreen(
                 priceSource = priceSource,
                 showTimeframeSheet = showTimeframeSheet,
                 showIndicatorsSheet = showIndicatorsSheet,
-                showAlertsSheet = showAlertsSheet,
-                hasArmedAlerts = hasArmedAlerts,
                 showCompactDrawStrip = showCompactDrawStrip,
                 activeTool = activeTool,
                 palette = palette,
@@ -666,11 +661,6 @@ fun ChartScreen(
                     showCompactDrawStrip = !showCompactDrawStrip
                     if (!showCompactDrawStrip) selectDrawingTool(MobileDrawingTool.CURSOR)
                 },
-                onOpenAlarms = {
-                    alarmSeed = AlarmSheetSeed(openTab = if (hasArmedAlerts) 1 else 0)
-                    showAlertsSheet = true
-                },
-                onCycleTheme = onCycleTheme,
             )
 
             if (!isWideUnfolded && showCompactDrawStrip) {

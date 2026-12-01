@@ -137,7 +137,6 @@ class MainActivity : ComponentActivity() {
                             palette = palette,
                             onTimeframeChange = { selectTimeframe(it) },
                             onOpenSymbolPicker = { selectTab(TAB_WATCHLIST) },
-                            onCycleTheme = { cycleTheme() },
                         )
                         TAB_MENU -> MenuScreen(
                             palette = palette,

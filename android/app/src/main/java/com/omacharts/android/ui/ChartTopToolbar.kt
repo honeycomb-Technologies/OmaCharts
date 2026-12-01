@@ -17,11 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CandlestickChart
-import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,8 +55,6 @@ internal fun ChartTopToolbar(
     priceSource: StrikePriceSource,
     showTimeframeSheet: Boolean,
     showIndicatorsSheet: Boolean,
-    showAlertsSheet: Boolean,
-    hasArmedAlerts: Boolean,
     showCompactDrawStrip: Boolean,
     activeTool: MobileDrawingTool,
     palette: OmaPalette,
@@ -70,8 +65,6 @@ internal fun ChartTopToolbar(
     onCyclePriceSource: () -> Unit,
     onOpenIndicators: () -> Unit,
     onToggleCompactDrawStrip: () -> Unit,
-    onOpenAlarms: () -> Unit,
-    onCycleTheme: () -> Unit,
 ) {
     if (isWideUnfolded) {
         Row(
@@ -175,30 +168,6 @@ internal fun ChartTopToolbar(
                     onClick = onCyclePriceSource,
                 )
             }
-
-            ToolbarHairline(palette)
-
-            ToolbarIconButton(
-                active = showAlertsSheet || hasArmedAlerts,
-                palette = palette,
-                onClick = onOpenAlarms,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.NotificationsNone,
-                    contentDescription = "Alarms",
-                    tint = if (showAlertsSheet || hasArmedAlerts) palette.accent else palette.textMuted,
-                    modifier = Modifier.size(23.dp),
-                )
-            }
-
-            ToolbarIconButton(active = false, palette = palette, onClick = onCycleTheme) {
-                Icon(
-                    imageVector = if (palette.isLight) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    contentDescription = "Theme",
-                    tint = palette.textMuted,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
         }
     } else {
         Row(
@@ -279,29 +248,6 @@ internal fun ChartTopToolbar(
                     contentDescription = "Draw",
                     tint = if (showCompactDrawStrip || activeTool != MobileDrawingTool.CURSOR) palette.accent else palette.textMuted,
                     modifier = Modifier.size(23.dp),
-                )
-            }
-
-            ToolbarIconButton(
-                active = showAlertsSheet || hasArmedAlerts,
-                palette = palette,
-                sizeDp = 40.dp,
-                onClick = onOpenAlarms,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.NotificationsNone,
-                    contentDescription = "Alarms",
-                    tint = if (showAlertsSheet || hasArmedAlerts) palette.accent else palette.textMuted,
-                    modifier = Modifier.size(23.dp),
-                )
-            }
-
-            ToolbarIconButton(false, palette, sizeDp = 40.dp, onClick = onCycleTheme) {
-                Icon(
-                    imageVector = if (palette.isLight) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                    contentDescription = "Theme",
-                    tint = palette.textMuted,
-                    modifier = Modifier.size(22.dp),
                 )
             }
         }
