@@ -1,12 +1,12 @@
 package com.omacharts.android.widget
 
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.os.Bundle
 import android.os.Parcel
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
+import android.widget.ListView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.omacharts.android.R
@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 class OmaWatchlistWidgetTest {
 
     @Test
-    fun nativeRemoteViewsInflatesCleanlyWithAllRowsAndSmallParcelSize() {
+    fun nativeScrollableListViewWidgetInflatesCleanlyWithAllRowsAndSmallParcelSize() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val tickers = listOf(
             TickerSnapshotDto(
@@ -66,25 +66,27 @@ class OmaWatchlistWidgetTest {
 
         val rv = OmaWatchlistWidget.buildRemoteViews(context, tickers)
 
-        // 1. Inflate directly as AppWidgetHostView does (verifies zero InflateException / non-RemoteView tags)
-        val parent = FrameLayout(context)
-        val rootView = rv.apply(context, parent)
-        val container = rootView.findViewById<ViewGroup>(R.id.widget_rows_container)
-        assertNotNull("Rows container must exist", container)
-        assertEquals("All 3 watchlist rows must inflate directly", 3, container.childCount)
+        // 1. Inflate inside a real AppWidgetHostView (exact launcher path for inline RemoteCollectionItems)
+        val hostView = AppWidgetHostView(context)
+        val rootView = rv.apply(context, hostView)
+        val listView = rootView.findViewById<ListView>(R.id.widget_list)
+        assertNotNull("Scrollable ListView must exist", listView)
+        val adapter = listView.adapter
+        assertNotNull("Inline RemoteCollectionItems adapter must be attached", adapter)
+        assertEquals("All 3 watchlist rows must be in scrollable adapter", 3, adapter.count)
 
-        val firstRow = container.getChildAt(0)
+        val firstRow = adapter.getView(0, null, listView)
         assertEquals("BTC-USD", firstRow.findViewById<TextView>(R.id.row_symbol).text.toString())
         assertEquals("Bitcoin", firstRow.findViewById<TextView>(R.id.row_subtitle).text.toString())
         assertEquals("91,250.50", firstRow.findViewById<TextView>(R.id.row_price).text.toString())
         assertEquals(View.VISIBLE, firstRow.findViewById<View>(R.id.row_divider).visibility)
 
-        val lastRow = container.getChildAt(2)
+        val lastRow = adapter.getView(2, null, listView)
         assertEquals("EXOTIC-USD", lastRow.findViewById<TextView>(R.id.row_symbol).text.toString())
         assertEquals("Divider on final row must be hidden", View.GONE, lastRow.findViewById<View>(R.id.row_divider).visibility)
 
-        // 2. Verify Binder IPC Parcel size stays tiny even at MAX_WIDGET_ROWS (12 rows)
-        val twelveTickers = (0 until 12).map { i ->
+        // 2. Verify Binder IPC Parcel size stays well under Android limit even at MAX_WIDGET_ROWS (20 rows)
+        val twentyTickers = (0 until 20).map { i ->
             TickerSnapshotDto(
                 marketKey = "gecko:TOK$i-USD",
                 provider = "gecko",
@@ -97,19 +99,19 @@ class OmaWatchlistWidgetTest {
                 badgeColor = "#7E22CE",
             )
         }
-        val maxRv = OmaWatchlistWidget.buildRemoteViews(context, twelveTickers)
+        val maxRv = OmaWatchlistWidget.buildRemoteViews(context, twentyTickers)
         val parcel = Parcel.obtain()
         try {
             maxRv.writeToParcel(parcel, 0)
             val bytes = parcel.dataSize()
-            assertTrue("RemoteViews Parcel ($bytes B) must stay well under Binder IPC limit", bytes < 250_000)
+            assertTrue("20-row RemoteViews Parcel ($bytes B) must stay well under Binder IPC limit", bytes < 350_000)
         } finally {
             parcel.recycle()
         }
     }
 
     @Test
-    fun pushWidgetIdsAndOptionsChangedSynchronouslyRenderCachedTickers() {
+    fun pushWidgetIdsAndOptionsChangedSynchronouslyRenderScrollableCachedTickers() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cached = listOf(
             TickerSnapshotDto(
@@ -135,9 +137,10 @@ class OmaWatchlistWidgetTest {
         OmaWatchlistWidget.pushWidgetIds(context, appWidgetManager, intArrayOf(widgetId))
         val renderedView = shadowManager.getViewFor(widgetId)
         assertNotNull("Widget view must be synchronously rendered", renderedView)
-        val container = renderedView.findViewById<ViewGroup>(R.id.widget_rows_container)
-        assertEquals(1, container.childCount)
-        assertEquals("ADA-USD", container.getChildAt(0).findViewById<TextView>(R.id.row_symbol).text.toString())
+        val listView = renderedView.findViewById<ListView>(R.id.widget_list)
+        assertNotNull(listView.adapter)
+        assertEquals(1, listView.adapter.count)
+        assertEquals("ADA-USD", listView.adapter.getView(0, null, listView).findViewById<TextView>(R.id.row_symbol).text.toString())
 
         // Verify Cover -> Unfolded onAppWidgetOptionsChanged synchronously redraws even when throttled
         val foldOptions = Bundle().apply {
@@ -147,9 +150,9 @@ class OmaWatchlistWidgetTest {
         val receiver = OmaWatchlistWidgetReceiver()
         receiver.onAppWidgetOptionsChanged(context, appWidgetManager, widgetId, foldOptions)
         val unfoldedView = shadowManager.getViewFor(widgetId)
-        assertNotNull("Unfold options change must immediately render widget view", unfoldedView)
-        val unfoldedRows = unfoldedView.findViewById<ViewGroup>(R.id.widget_rows_container)
-        assertEquals(1, unfoldedRows.childCount)
-        assertEquals("ADA-USD", unfoldedRows.getChildAt(0).findViewById<TextView>(R.id.row_symbol).text.toString())
+        assertNotNull("Unfold options change must immediately render scrollable widget view", unfoldedView)
+        val unfoldedList = unfoldedView.findViewById<ListView>(R.id.widget_list)
+        assertEquals(1, unfoldedList.adapter.count)
+        assertEquals("ADA-USD", unfoldedList.adapter.getView(0, null, unfoldedList).findViewById<TextView>(R.id.row_symbol).text.toString())
     }
 }
