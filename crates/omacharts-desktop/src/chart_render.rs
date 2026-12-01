@@ -9,9 +9,11 @@ use omacharts_core::drawings::{
     ChartPoint, Drawing, DrawingGeometry, DrawingHandle, DrawingTool, LineStyleKind, MagnetMode,
     default_fib_levels, dist_to_segment,
 };
-use omacharts_core::indicators::VrvpDisplayMode;
+use omacharts_core::indicators::{VrvpDisplayMode, VrvpRowsLayout};
 use omacharts_core::indicators::vmc::{DivKind, DivSource, VmcSignalKind};
-use omacharts_core::indicators::vrvp::{EffectiveVolumeSource, compute_volume_profile};
+use omacharts_core::indicators::vrvp::{
+    EffectiveVolumeSource, compute_volume_profile, compute_volume_profile_with_layout,
+};
 use omacharts_core::types::{
     Candle, CandleStyle, MarketInfo, ProviderId, compute_heikin_ashi, format_compact, format_price,
     next_bar_close, parse_timeframe_seconds,
@@ -324,6 +326,17 @@ impl ChartTransform {
         }
         let i0 = (self.vis_start.floor().max(0.0) as usize).min(self.candle_count - 1);
         let i1 = (self.right_edge.ceil().max(0.0) as usize).min(self.candle_count - 1);
+        (i0, i1)
+    }
+
+    /// Strict visible bar-center range for VRVP so offscreen edge bars don't ambush the profile.
+    pub fn vrvp_index_range(&self) -> (usize, usize) {
+        if self.candle_count == 0 {
+            return (0, 0);
+        }
+        let max_idx = self.candle_count - 1;
+        let i0 = (self.vis_start.round().max(0.0) as usize).min(max_idx);
+        let i1 = (self.right_edge.round().max(0.0) as usize).clamp(i0, max_idx);
         (i0, i1)
     }
 }
@@ -660,15 +673,18 @@ fn build_main_pane(
         }
     }
 
-    // 3. VRVP (TradingView tick-quantized volume profile, default 240 rows & adjustable!)
+    // 3. VRVP (TradingView world-anchored, tick-quantized volume profile)
     let mut vrvp_source_badge: Option<String> = None;
     if s.workspace.indicators.vrvp.enabled && !rt.candles.is_empty() {
         let cfg = &s.workspace.indicators.vrvp;
-        if let Some(vp) = compute_volume_profile(
+        let (vp_i0, vp_i1) = xf.vrvp_index_range();
+        if let Some(vp) = compute_volume_profile_with_layout(
             &rt.candles,
-            vis_i0,
-            vis_i1,
+            vp_i0,
+            vp_i1,
+            cfg.rows_layout,
             cfg.row_count,
+            cfg.ticks_per_row,
             cfg.value_area_pct,
             cfg.volume_source,
             market.tick(),
@@ -678,7 +694,11 @@ fn build_main_pane(
                 EffectiveVolumeSource::Native => "NAT",
                 EffectiveVolumeSource::RangeProxy => "RNG",
             };
-            vrvp_source_badge = Some(format!("VRVP {}·{src_tag}", cfg.row_count));
+            let layout_tag = match cfg.rows_layout {
+                VrvpRowsLayout::NumberOfRows => format!("{}", cfg.row_count),
+                VrvpRowsLayout::TicksPerRow => format!("{}T", cfg.ticks_per_row),
+            };
+            vrvp_source_badge = Some(format!("VRVP {layout_tag}·{src_tag}"));
             let max_bar_w = plot_w * (cfg.width_pct.clamp(8.0, 50.0) / 100.0);
             let up_col = t.vrvp_up;
             let dn_col = t.vrvp_down;
@@ -689,8 +709,13 @@ fn build_main_pane(
                 if bin.total_volume <= 0.0 || vp.max_bin_volume <= 0.0 {
                     continue;
                 }
-                let y_top = xf.price_to_y(bin.price_high).clamp(0.0, plot_h);
-                let y_bot = xf.price_to_y(bin.price_low).clamp(0.0, plot_h);
+                let raw_y_top = xf.price_to_y(bin.price_high);
+                let raw_y_bot = xf.price_to_y(bin.price_low);
+                if raw_y_bot <= 0.0 || raw_y_top >= plot_h {
+                    continue;
+                }
+                let y_top = raw_y_top.clamp(0.0, plot_h);
+                let y_bot = raw_y_bot.clamp(0.0, plot_h);
                 let span_px = (y_bot - y_top).abs();
                 let gap = if span_px > 4.5 {
                     0.85
@@ -738,7 +763,7 @@ fn build_main_pane(
                     }
                     VrvpDisplayMode::Delta => {
                         let delta = bin.up_volume - bin.down_volume;
-                        let delta_w = ((delta.abs() / vp.max_bin_volume) as f32 * max_bar_w).max(0.0);
+                        let delta_w = ((delta.abs() / vp.max_abs_delta) as f32 * max_bar_w).max(0.0);
                         let dcol = if delta >= 0.0 { up_col } else { dn_col }.alpha(alpha);
                         let x0 = if cfg.right_side { plot_w - delta_w } else { 0.0 };
                         if delta_w > 0.5 {

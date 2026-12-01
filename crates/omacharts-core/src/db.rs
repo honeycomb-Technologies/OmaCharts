@@ -464,19 +464,18 @@ impl OmaDb {
             Some(s) => {
                 let mut ws: WorkspaceState = serde_json::from_str(&s)?;
                 let mut migrated = false;
-                if !ws.indicators.vrvp.rows_v2 {
-                    ws.indicators.vrvp.rows_v2 = true;
-                    if ws.indicators.vrvp.row_count <= 70 {
-                        ws.indicators.vrvp.row_count = 240;
-                    }
-                    migrated = true;
-                }
                 if !ws.indicators.vrvp.rows_v3 {
                     ws.indicators.vrvp.rows_v3 = true;
-                    if ws.indicators.vrvp.row_count <= 70 {
-                        ws.indicators.vrvp.row_count = 240;
-                    }
                     ws.indicators.show_countdown = true;
+                    migrated = true;
+                }
+                if !ws.indicators.vrvp.rows_v4 {
+                    ws.indicators.vrvp.rows_v2 = true;
+                    ws.indicators.vrvp.rows_v3 = true;
+                    ws.indicators.vrvp.rows_v4 = true;
+                    if ws.indicators.vrvp.row_count == 240 {
+                        ws.indicators.vrvp.row_count = 24;
+                    }
                     migrated = true;
                 }
                 if migrated {

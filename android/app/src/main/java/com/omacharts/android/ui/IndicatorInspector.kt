@@ -110,16 +110,38 @@ internal fun IndicatorInspectorView(
             "vrvp" -> {
                 val v = config.vrvp
                 SettingSwitch("Enabled", v.enabled, palette) { onChange(config.copy(vrvp = v.copy(enabled = it))) }
-                Text("Number of Rows (${v.rowCount})", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
+                Text("Rows Layout", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(24, 70, 120, 240, 360).forEach { r ->
-                        SmallPillChip("$r", v.rowCount == r, palette) {
-                            onChange(config.copy(vrvp = v.copy(rowCount = r)))
+                    listOf("number-of-rows" to "Number of Rows", "ticks-per-row" to "Ticks Per Row").forEach { (k, lbl) ->
+                        SmallPillChip(lbl, v.rowsLayout == k, palette) {
+                            onChange(config.copy(vrvp = v.copy(rowsLayout = k)))
                         }
                     }
                 }
-                IntStepperRow("Fine Rows", v.rowCount, 12, 400, 10, palette) {
-                    onChange(config.copy(vrvp = v.copy(rowCount = it)))
+                if (v.rowsLayout == "ticks-per-row") {
+                    Text("Ticks Per Row (${v.ticksPerRow})", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 5, 10, 25, 50, 100).forEach { tk ->
+                            SmallPillChip("$tk", v.ticksPerRow == tk, palette) {
+                                onChange(config.copy(vrvp = v.copy(ticksPerRow = tk)))
+                            }
+                        }
+                    }
+                    IntStepperRow("Ticks Per Row", v.ticksPerRow, 1, 1000, 5, palette) {
+                        onChange(config.copy(vrvp = v.copy(ticksPerRow = it)))
+                    }
+                } else {
+                    Text("Row Size (${v.rowCount})", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(24, 48, 100, 240).forEach { r ->
+                            SmallPillChip("$r", v.rowCount == r, palette) {
+                                onChange(config.copy(vrvp = v.copy(rowCount = r)))
+                            }
+                        }
+                    }
+                    IntStepperRow("Fine Rows", v.rowCount, 8, 400, 4, palette) {
+                        onChange(config.copy(vrvp = v.copy(rowCount = it)))
+                    }
                 }
                 IntStepperRow("Value Area %", v.valueAreaPct.toInt(), 50, 95, 5, palette) {
                     onChange(config.copy(vrvp = v.copy(valueAreaPct = it.toDouble())))

@@ -722,9 +722,11 @@ pub fn save_indicator_config_json(db_path: &str, config_json: &str) -> String {
     let Ok(mut cfg) = parsed else {
         return r#"{"ok":false,"error":"Invalid IndicatorConfig JSON"}"#.into();
     };
-    cfg.vrvp.row_count = cfg.vrvp.row_count.clamp(12, 400);
+    cfg.vrvp.row_count = cfg.vrvp.row_count.clamp(8, 500);
+    cfg.vrvp.ticks_per_row = cfg.vrvp.ticks_per_row.clamp(1, 100_000);
     cfg.vrvp.rows_v2 = true;
     cfg.vrvp.rows_v3 = true;
+    cfg.vrvp.rows_v4 = true;
     with_db(db_path, |db| {
         let mut ws = db.load_workspace().unwrap_or_default();
         ws.indicators = cfg;

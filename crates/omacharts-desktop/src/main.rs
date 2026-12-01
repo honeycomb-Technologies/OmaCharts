@@ -629,8 +629,8 @@ mod tests {
             "right-axis candle countdown timer must be presented"
         );
 
-        // 2. Verify VRVP defaults to 240 rows and is adjustable via HUD badge -> flat VRVP inspector!
-        assert_eq!(rt.state.workspace.indicators.vrvp.row_count, 240);
+        // 2. Verify VRVP defaults to TradingView's 24 rows and is adjustable via HUD badge -> flat VRVP inspector!
+        assert_eq!(rt.state.workspace.indicators.vrvp.row_count, 24);
         let [vx, vy, vw, vh] = rt.presented("hud-vrvp-badge").expect("VRVP HUD badge").0;
         click_at(&mut rt, vx + vw * 0.5, vy + vh * 0.5);
         assert_eq!(rt.state.modal, state::ActiveModal::IndicatorSettings);
@@ -638,7 +638,7 @@ mod tests {
 
         let [ix, iy, iw, ih] = rt.presented("vrvp-rows-inc").expect("+10 VRVP rows button").0;
         click_at(&mut rt, ix + iw * 0.5, iy + ih * 0.5);
-        assert_eq!(rt.state.workspace.indicators.vrvp.row_count, 250);
+        assert_eq!(rt.state.workspace.indicators.vrvp.row_count, 34);
 
         let [px, py, p_w, p_h] = rt.presented("vrvp-rows-120").expect("120 rows preset").0;
         click_at(&mut rt, px + p_w * 0.5, py + p_h * 0.5);

@@ -3,8 +3,12 @@ package com.omacharts.android.data
 import com.omacharts.android.ui.ChartProjection
 import com.omacharts.android.ui.computePriceAxisTicks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.sin
 
 class ChartCoreMathTest {
 
@@ -78,5 +82,62 @@ class ChartCoreMathTest {
         assertEquals(1, defaultDecimalsForMarket("strike:BTC-USD"))
         assertEquals("0.052600", formatPrice(0.0526, 6))
         assertEquals("+2.50%", formatSignedPct(2.5))
+    }
+
+    @Test
+    fun vrvpWorldAnchoredBinsStayStableAcrossPansAndTicksPerRow() {
+        val candles = (0 until 160).map { i ->
+            val base = 100.0 + sin(i * 0.14) * 8.0 + i * 0.05
+            val close = base + sin(i * 0.5) * 1.8
+            CandleDto(
+                time = 1_790_000_000L + i * 900L,
+                open = base,
+                high = maxOf(base, close) + 1.2,
+                low = minOf(base, close) - 1.2,
+                close = close,
+                volume = 1000.0 + (i % 7) * 250.0,
+                takerBuyVolume = if (close >= base) 700.0 else 300.0,
+                globalVolume = 5000.0 + (i % 5) * 500.0,
+            )
+        }
+        val cfg = VrvpConfigDto() // defaults: number-of-rows, 24 rows, 70% VA
+        assertEquals(24, cfg.rowCount)
+
+        val vp1 = computeDynamicVrvp(candles, 20, 140, cfg, tickSize = 0.01)
+        val vp2 = computeDynamicVrvp(candles, 22, 142, cfg, tickSize = 0.01)
+        assertNotNull(vp1)
+        assertNotNull(vp2)
+        vp1!!
+        vp2!!
+
+        assertTrue(vp1.usedGlobalVolume)
+        assertEquals(vp1.binStep, vp2.binStep, 1e-9)
+        // World-anchored check: grid boundary lands on exact integer multiple of binStep
+        val firstRatio = vp2.bins.first().priceLow / vp2.binStep
+        assertEquals(0.0, abs(firstRatio - kotlin.math.round(firstRatio)), 1e-6)
+        // Value Area encloses >= 70% of total volume
+        val tot = vp1.bins.sumOf { it.totalVolume }
+        val va = vp1.bins.filter { it.inValueArea }.sumOf { it.totalVolume }
+        assertTrue(va / tot >= 0.70)
+        assertTrue(vp1.vahPrice >= vp1.pocPrice && vp1.valPrice <= vp1.pocPrice)
+
+        // Ticks Per Row mode locks binStep to exact ticksPerRow * tickSize
+        val vpTicks = computeDynamicVrvp(
+            candles,
+            20,
+            140,
+            cfg.copy(rowsLayout = "ticks-per-row", ticksPerRow = 50),
+            tickSize = 0.01,
+        )!!
+        assertEquals(0.50, vpTicks.binStep, 1e-9)
+
+        // Partial global_volume coverage (<80%) stays stably on Native without flipping/mixing across pans
+        val partial = candles.mapIndexed { idx, c ->
+            if (idx < 80) c.copy(globalVolume = null) else c
+        }
+        val vpLeft = computeDynamicVrvp(partial, 0, 79, cfg, tickSize = 0.01)!!
+        val vpRight = computeDynamicVrvp(partial, 80, 159, cfg, tickSize = 0.01)!!
+        assertFalse(vpLeft.usedGlobalVolume)
+        assertFalse(vpRight.usedGlobalVolume)
     }
 }

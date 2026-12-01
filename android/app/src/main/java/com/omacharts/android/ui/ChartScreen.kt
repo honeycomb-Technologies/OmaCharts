@@ -64,9 +64,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.round
 
 @Composable
 fun ChartScreen(
@@ -495,16 +494,29 @@ fun ChartScreen(
     val decimals = data?.priceDecimals ?: defaultDecimalsForMarket(marketKey)
     val topBarTimeframes = remember(pinnedTimeframes) { sortTimeframesChronologically(pinnedTimeframes) }
 
-    // Off-main-thread dynamic VRVP (prevents 240-row histogram computation from dropping pan/fling frames)
-    val i0Vis = floor(viewport.visStart).toInt().coerceIn(0, max(0, activeCandles.lastIndex))
-    val i1Vis = ceil(viewport.visStart + viewport.visCount).toInt().coerceIn(i0Vis, max(0, activeCandles.lastIndex))
+    // Off-main-thread TradingView-style VRVP:
+    // - Always runs on raw OHLCV candles (never Heikin-Ashi smoothed candles)
+    // - Uses strict visible bar centers (round) so offscreen edge bars don't ambush the profile
+    // - Instant (0ms) on load/config/data updates; calm 85ms pan/fling settle debounce during rapid scroll
+    val rawCandles = data?.candles.orEmpty()
+    val vrvpTickSize = data?.tickSize ?: 0.0
+    val i0Vis = round(viewport.visStart).toInt().coerceIn(0, max(0, rawCandles.lastIndex))
+    val i1Vis = round(viewport.visStart + viewport.visCount).toInt().coerceIn(i0Vis, max(0, rawCandles.lastIndex))
     var dynamicVrvp by remember { mutableStateOf<DynamicVrvpResult?>(null) }
-    LaunchedEffect(activeCandles, i0Vis, i1Vis, cfg.vrvp) {
-        if (!cfg.vrvp.enabled || activeCandles.isEmpty()) {
+    val lastImmediateVrvpSig = remember { arrayOf<Any?>(null) }
+    LaunchedEffect(rawCandles, i0Vis, i1Vis, cfg.vrvp, vrvpTickSize) {
+        if (!cfg.vrvp.enabled || rawCandles.isEmpty()) {
             dynamicVrvp = null
+            lastImmediateVrvpSig[0] = null
         } else {
+            val sig = Triple(rawCandles, cfg.vrvp, vrvpTickSize)
+            val needsImmediate = (dynamicVrvp == null) || (lastImmediateVrvpSig[0] != sig)
+            lastImmediateVrvpSig[0] = sig
+            if (!needsImmediate) {
+                delay(85L)
+            }
             dynamicVrvp = withContext(Dispatchers.Default) {
-                computeDynamicVrvp(activeCandles, i0Vis, i1Vis, cfg.vrvp)
+                computeDynamicVrvp(rawCandles, i0Vis, i1Vis, cfg.vrvp, vrvpTickSize)
             }
         }
     }

@@ -97,6 +97,7 @@ data class CandleDto(
     val low: Double,
     val close: Double,
     val volume: Double = 0.0,
+    @SerialName("taker_buy_volume") val takerBuyVolume: Double = 0.0,
     @SerialName("global_volume") val globalVolume: Double? = null,
 )
 
@@ -123,6 +124,7 @@ fun computeHeikinAshi(candles: List<CandleDto>): List<CandleDto> {
                 low = haLow,
                 close = haClose,
                 volume = c.volume,
+                takerBuyVolume = c.takerBuyVolume,
                 globalVolume = c.globalVolume,
             ),
         )

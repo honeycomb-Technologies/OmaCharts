@@ -302,11 +302,27 @@ pub enum VrvpVolumeSource {
     Native,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum VrvpRowsLayout {
+    #[default]
+    NumberOfRows,
+    TicksPerRow,
+}
+
+fn default_vrvp_ticks_per_row() -> usize {
+    10
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VrvpConfig {
     pub enabled: bool,
+    #[serde(default)]
+    pub rows_layout: VrvpRowsLayout,
     pub row_count: usize,
+    #[serde(default = "default_vrvp_ticks_per_row")]
+    pub ticks_per_row: usize,
     pub value_area_pct: f64,
     pub width_pct: f32,
     pub right_side: bool,
@@ -320,19 +336,23 @@ pub struct VrvpConfig {
     pub down_color: String,
     pub poc_color: String,
     pub va_color: String,
-    /// Tracks one-time migration from legacy 24-row default to TradingView 240-row default.
+    /// Legacy migration flags preserved for backward-compatible workspace JSON.
     #[serde(default)]
     pub rows_v2: bool,
-    /// Tracks migration for existing workspaces that had <=70 rows or accidentally toggled countdown off.
     #[serde(default)]
     pub rows_v3: bool,
+    /// One-time migration from legacy forced 240-row default to TradingView's standard 24-row world-anchored profile.
+    #[serde(default)]
+    pub rows_v4: bool,
 }
 
 impl Default for VrvpConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            row_count: 240,
+            rows_layout: VrvpRowsLayout::NumberOfRows,
+            row_count: 24,
+            ticks_per_row: 10,
             value_area_pct: 70.0,
             width_pct: 24.0,
             right_side: true,
@@ -348,6 +368,7 @@ impl Default for VrvpConfig {
             va_color: "#C084FC".into(),
             rows_v2: true,
             rows_v3: true,
+            rows_v4: true,
         }
     }
 }

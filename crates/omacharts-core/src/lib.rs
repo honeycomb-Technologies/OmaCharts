@@ -61,6 +61,9 @@ mod tests {
 
     #[test]
     fn vrvp_quantizes_and_computes_value_area() {
+        use crate::indicators::VrvpRowsLayout;
+        use crate::indicators::vrvp::compute_volume_profile_with_layout;
+
         let bars = sine_candles(160);
         let vp = compute_volume_profile(
             &bars,
@@ -82,7 +85,46 @@ mod tests {
             .sum();
         assert!(va_vol / vp.total_volume >= 0.70);
 
-        // Exact 240 rows even on a tight intraday price range (e.g. 20 exchange ticks)
+        // World-anchored pan stability: panning by 2 bars keeps exact bin_step and bin boundaries aligned
+        let vp_panned = compute_volume_profile(
+            &bars,
+            22,
+            142,
+            24,
+            70.0,
+            VrvpVolumeSource::Auto,
+            0.01,
+        )
+        .expect("Panned VRVP");
+        assert!(
+            (vp_panned.bin_step - vp.bin_step).abs() < 1e-9,
+            "Small pan should preserve quantized bin_step: {} vs {}",
+            vp.bin_step,
+            vp_panned.bin_step
+        );
+        // Every overlapping bin boundary must land on an exact integer multiple of bin_step
+        let rem = (vp_panned.min_price / vp_panned.bin_step).fract().abs();
+        assert!(
+            rem < 1e-6 || (1.0 - rem) < 1e-6,
+            "grid_min must stay world-anchored to bin_step multiples"
+        );
+
+        // Ticks Per Row mode locks bin_step to exact ticks_per_row * tick_size
+        let vp_ticks = compute_volume_profile_with_layout(
+            &bars,
+            20,
+            140,
+            VrvpRowsLayout::TicksPerRow,
+            24,
+            50,
+            70.0,
+            VrvpVolumeSource::Auto,
+            0.01,
+        )
+        .expect("TicksPerRow VRVP");
+        assert!((vp_ticks.bin_step - 0.50).abs() < 1e-9);
+
+        // Tight intraday range with valid tick size respects tick floor (no sub-tick ghost bins)
         let tight_bars: Vec<Candle> = (0..60)
             .map(|i| Candle {
                 time: 1_790_000_000 + i as i64 * 180,
@@ -97,36 +139,66 @@ mod tests {
                 global_volume: Some(15_000.0),
             })
             .collect();
-        let vp240 = compute_volume_profile(
+        let vp_tight = compute_volume_profile(
             &tight_bars,
             0,
             tight_bars.len() - 1,
-            240,
+            24,
             70.0,
             VrvpVolumeSource::Auto,
             0.00001,
         )
-        .expect("240-row tight VRVP");
-        assert_eq!(vp240.bins.len(), 240, "VRVP must produce exact 240 rows even on tight ranges");
+        .expect("Tight VRVP");
+        assert!(vp_tight.bin_step >= 0.00001 - 1e-12);
+        assert!(vp_tight.bins.len() >= 18 && vp_tight.bins.len() <= 35);
+
+        // Partial global_volume coverage (<80%) stays stably on Native without flipping/mixing
+        let mut partial = sine_candles(50);
+        for c in partial.iter_mut().take(25) {
+            c.global_volume = None;
+        }
+        let vp_partial = compute_volume_profile(
+            &partial,
+            0,
+            49,
+            24,
+            70.0,
+            VrvpVolumeSource::Auto,
+            0.01,
+        )
+        .expect("Partial global VRVP");
+        assert_eq!(vp_partial.effective_source, EffectiveVolumeSource::Native);
     }
 
     #[test]
-    fn legacy_workspace_migrates_vrvp_to_240_and_enables_countdown() {
+    fn legacy_workspace_migrates_forced_240_vrvp_to_tv_default_24() {
         let db = OmaDb::open_in_memory().expect("in-memory db");
-        // Simulate a saved 0.1.0-4 workspace JSON with row_count=36, rows_v2=true, show_countdown=false, no rows_v3
+        // Simulate a saved v0.1.6 workspace JSON with forced row_count=240 and no rows_v4
         let mut ws = crate::db::WorkspaceState::default();
-        ws.indicators.vrvp.row_count = 36;
+        ws.indicators.vrvp.row_count = 240;
         ws.indicators.vrvp.rows_v2 = true;
         ws.indicators.vrvp.rows_v3 = false;
+        ws.indicators.vrvp.rows_v4 = false;
         ws.indicators.show_countdown = false;
         let mut val = serde_json::to_value(&ws).expect("to_value");
         val["indicators"]["vrvp"].as_object_mut().unwrap().remove("rows_v3");
+        val["indicators"]["vrvp"].as_object_mut().unwrap().remove("rows_v4");
         db.set_kv("workspace", &val.to_string()).expect("save legacy");
 
         let loaded = db.load_workspace().expect("load migrated");
-        assert_eq!(loaded.indicators.vrvp.row_count, 240);
+        assert_eq!(loaded.indicators.vrvp.row_count, 24);
         assert!(loaded.indicators.vrvp.rows_v3);
+        assert!(loaded.indicators.vrvp.rows_v4);
         assert!(loaded.indicators.show_countdown);
+
+        // Custom user row count (e.g. 48) must be preserved across rows_v4 migration
+        let mut custom = crate::db::WorkspaceState::default();
+        custom.indicators.vrvp.row_count = 48;
+        custom.indicators.vrvp.rows_v4 = false;
+        db.save_workspace(&custom).expect("save custom");
+        let loaded_custom = db.load_workspace().expect("load custom");
+        assert_eq!(loaded_custom.indicators.vrvp.row_count, 48);
+        assert!(loaded_custom.indicators.vrvp.rows_v4);
     }
 
     #[test]

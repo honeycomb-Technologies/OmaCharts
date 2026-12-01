@@ -1,6 +1,9 @@
-use crate::indicators::VrvpVolumeSource;
+use crate::indicators::{VrvpRowsLayout, VrvpVolumeSource};
 use crate::types::Candle;
 use serde::{Deserialize, Serialize};
+
+const MAX_VRVP_BINS: usize = 500;
+const NICE_VRVP_MULTS: [f64; 10] = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VolumeProfileBin {
@@ -40,54 +43,136 @@ pub struct VolumeProfileResult {
     pub bar_count: usize,
 }
 
-/// Exact TradingView tick-based row sizing formula:
-/// `ticks_per_row = max(1, round(price_span / (target_rows * tick_size)))`.
+/// Stable world-anchored bin step quantized to discrete nice steps (`1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 × 10^n`)
+/// and snapped to integer multiples of `tick_size` when a valid tick size is available.
+/// This prevents bin edges from shimmering on small pan/wick shifts while staying within ~±15% of `target_rows`.
 pub fn quantize_bin_step(price_span: f64, target_rows: usize, tick_size: f64) -> f64 {
-    let rows = target_rows.max(8) as f64;
+    let rows = target_rows.clamp(8, MAX_VRVP_BINS) as f64;
     let raw = price_span / rows;
     if !raw.is_finite() || raw <= 0.0 {
-        return tick_size.max(1e-6);
+        return if tick_size > 0.0 && tick_size.is_finite() {
+            tick_size
+        } else {
+            1e-6
+        };
     }
-    if tick_size > 0.0 && tick_size.is_finite() {
-        let ticks = (raw / tick_size).round().max(1.0);
+
+    let base_exp = raw.log10().floor() as i32;
+    let mut best_step = raw;
+    let mut best_log_err = f64::INFINITY;
+    for exp in (base_exp - 1)..=(base_exp + 1) {
+        let pow10 = 10f64.powi(exp);
+        if !pow10.is_finite() || pow10 <= 0.0 {
+            continue;
+        }
+        for &m in &NICE_VRVP_MULTS {
+            let cand = m * pow10;
+            if !cand.is_finite() || cand <= 0.0 {
+                continue;
+            }
+            let err = (raw / cand).ln().abs();
+            if err < best_log_err {
+                best_log_err = err;
+                best_step = cand;
+            }
+        }
+    }
+
+    let valid_tick = tick_size > 0.0 && tick_size.is_finite() && (price_span / tick_size) >= 4.0;
+    if valid_tick {
+        let ticks = (best_step / tick_size).round().max(1.0);
         return ticks * tick_size;
     }
-    let exp = raw.log10().floor();
-    let pow10 = 10f64.powf(exp);
-    ((raw / pow10) * 2.0).round().max(1.0) / 2.0 * pow10
+    best_step
+}
+
+fn resolve_grid(
+    min_price: f64,
+    max_price: f64,
+    rows_layout: VrvpRowsLayout,
+    row_count: usize,
+    ticks_per_row: usize,
+    tick_size: f64,
+) -> (i64, usize, f64) {
+    let span = (max_price - min_price).max(1e-12);
+    let mut step = match rows_layout {
+        VrvpRowsLayout::TicksPerRow => {
+            let eff_tick = if tick_size > 0.0 && tick_size.is_finite() {
+                tick_size
+            } else {
+                10f64.powf((span / 100.0).log10().floor())
+            };
+            eff_tick * (ticks_per_row.clamp(1, 100_000) as f64)
+        }
+        VrvpRowsLayout::NumberOfRows => quantize_bin_step(span, row_count, tick_size),
+    };
+    if !step.is_finite() || step <= 0.0 {
+        step = span / 24.0;
+    }
+
+    let mut lo_idx = ((min_price / step) + 1e-9).floor() as i64;
+    let mut hi_idx = ((max_price / step) - 1e-9).ceil() as i64;
+    if hi_idx <= lo_idx {
+        hi_idx = lo_idx + 1;
+    }
+    let mut bins_n = (hi_idx - lo_idx) as usize;
+    if bins_n > MAX_VRVP_BINS {
+        let mult = ((bins_n as f64) / (MAX_VRVP_BINS as f64)).ceil().max(2.0);
+        step *= mult;
+        lo_idx = ((min_price / step) + 1e-9).floor() as i64;
+        hi_idx = ((max_price / step) - 1e-9).ceil() as i64;
+        if hi_idx <= lo_idx {
+            hi_idx = lo_idx + 1;
+        }
+        bins_n = ((hi_idx - lo_idx) as usize).clamp(1, MAX_VRVP_BINS);
+    }
+
+    (lo_idx, bins_n, step)
 }
 
 pub fn resolve_stable_volume_source(
     candles: &[Candle],
     requested: VrvpVolumeSource,
 ) -> EffectiveVolumeSource {
-    let mut native_total = 0.0;
-    let mut global_total = 0.0;
-    for c in candles {
-        native_total += c.volume.max(0.0);
-        global_total += c.global_volume.unwrap_or(0.0).max(0.0);
+    if candles.is_empty() {
+        return EffectiveVolumeSource::RangeProxy;
     }
+    let mut native_present = 0usize;
+    let mut global_present = 0usize;
+    for c in candles {
+        if c.volume.is_finite() && c.volume > 0.0 {
+            native_present += 1;
+        }
+        if c.global_volume.is_some_and(|v| v.is_finite() && v > 0.0) {
+            global_present += 1;
+        }
+    }
+    // Only auto-select global volume when coverage is consistent across the full series (>=80%),
+    // preventing scale cliffs or source flips when panning past partial global-volume history.
+    let global_consistent = global_present > 0
+        && (native_present == 0 || global_present * 10 >= candles.len() * 8);
+
     match requested {
         VrvpVolumeSource::Native => {
-            if native_total > 0.0 {
+            if native_present > 0 {
                 EffectiveVolumeSource::Native
             } else {
                 EffectiveVolumeSource::RangeProxy
             }
         }
         VrvpVolumeSource::Global => {
-            if global_total > 0.0 {
+            if global_present > 0 {
                 EffectiveVolumeSource::Global
-            } else if native_total > 0.0 {
+            } else if native_present > 0 {
                 EffectiveVolumeSource::Native
             } else {
                 EffectiveVolumeSource::RangeProxy
             }
         }
         VrvpVolumeSource::Auto => {
-            if global_total > 0.0 {
+            if global_consistent {
                 EffectiveVolumeSource::Global
-            } else if native_total > 0.0 {
+            } else if native_present > 0 {
                 EffectiveVolumeSource::Native
             } else {
                 EffectiveVolumeSource::RangeProxy
@@ -101,6 +186,31 @@ pub fn compute_volume_profile(
     start_index: usize,
     end_index: usize,
     row_count: usize,
+    value_area_pct: f64,
+    volume_source: VrvpVolumeSource,
+    tick_size: f64,
+) -> Option<VolumeProfileResult> {
+    compute_volume_profile_with_layout(
+        candles,
+        start_index,
+        end_index,
+        VrvpRowsLayout::NumberOfRows,
+        row_count,
+        10,
+        value_area_pct,
+        volume_source,
+        tick_size,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_volume_profile_with_layout(
+    candles: &[Candle],
+    start_index: usize,
+    end_index: usize,
+    rows_layout: VrvpRowsLayout,
+    row_count: usize,
+    ticks_per_row: usize,
     value_area_pct: f64,
     volume_source: VrvpVolumeSource,
     tick_size: f64,
@@ -130,19 +240,21 @@ pub fn compute_volume_profile(
     }
 
     let effective_source = resolve_stable_volume_source(candles, volume_source);
-    // Exact TradingView `Rows Layout = Number of Rows`: partition visible [min_price..max_price]
-    // cleanly into `target_rows` equal bins (e.g. 240 rows on every coin & timeframe without
-    // collapsing into fat bars on tight intraday ranges!).
-    let target_rows = row_count.clamp(8, 500);
-    let grid_min = min_price;
-    let grid_max = max_price;
-    let bins_n = target_rows;
-    let actual_step = (grid_max - grid_min) / bins_n as f64;
+    let (lo_idx, bins_n, actual_step) = resolve_grid(
+        min_price,
+        max_price,
+        rows_layout,
+        row_count,
+        ticks_per_row,
+        tick_size,
+    );
+    let grid_min = lo_idx as f64 * actual_step;
+    let grid_max = (lo_idx + bins_n as i64) as f64 * actual_step;
 
     let mut bins: Vec<VolumeProfileBin> = (0..bins_n)
         .map(|i| {
-            let lo = grid_min + i as f64 * actual_step;
-            let hi = lo + actual_step;
+            let lo = (lo_idx + i as i64) as f64 * actual_step;
+            let hi = (lo_idx + i as i64 + 1) as f64 * actual_step;
             VolumeProfileBin {
                 price_low: lo,
                 price_high: hi,
@@ -161,8 +273,12 @@ pub fn compute_volume_profile(
     for c in &candles[from..=to] {
         let (vol, buy_ratio) = match effective_source {
             EffectiveVolumeSource::Native => {
-                let v = c.volume.max(0.0);
-                let ratio = if v > 0.0 && c.taker_buy_volume > 0.0 && c.taker_buy_volume <= v {
+                let v = if c.volume.is_finite() { c.volume.max(0.0) } else { 0.0 };
+                let ratio = if v > 0.0
+                    && c.taker_buy_volume.is_finite()
+                    && c.taker_buy_volume > 0.0
+                    && c.taker_buy_volume <= v
+                {
                     c.taker_buy_volume / v
                 } else if c.close >= c.open {
                     1.0
@@ -172,7 +288,11 @@ pub fn compute_volume_profile(
                 (v, ratio)
             }
             EffectiveVolumeSource::Global => {
-                let v = c.global_volume.unwrap_or(c.volume).max(0.0);
+                // Never mix native volume into a global-volume profile (different exchange scales).
+                let v = c
+                    .global_volume
+                    .filter(|&gv| gv.is_finite() && gv > 0.0)
+                    .unwrap_or(0.0);
                 (v, if c.close >= c.open { 1.0 } else { 0.0 })
             }
             EffectiveVolumeSource::RangeProxy => {
@@ -197,7 +317,8 @@ pub fn compute_volume_profile(
             continue;
         }
 
-        let first = (((c.low - grid_min) / actual_step).floor() as isize).max(0) as usize;
+        let first = (((c.low - grid_min) / actual_step).floor() as isize)
+            .clamp(0, bins_n as isize - 1) as usize;
         let last = (((c.high - grid_min) / actual_step).floor() as isize)
             .clamp(0, bins_n as isize - 1) as usize;
         for b in first..=last {

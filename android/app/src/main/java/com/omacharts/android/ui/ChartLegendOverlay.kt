@@ -110,7 +110,8 @@ internal fun ChartLegendOverlay(
             }
             if (cfg.vrvp.enabled) {
                 val srcTag = if (dynamicVrvp?.usedGlobalVolume == true) "GLB" else "NAT"
-                LegendTextLink("VRVP ${cfg.vrvp.rowCount} $srcTag", palette.textMuted) { onInspectIndicator("vrvp") }
+                val layoutTag = if (cfg.vrvp.rowsLayout == "ticks-per-row") "${cfg.vrvp.ticksPerRow}T" else "${cfg.vrvp.rowCount}"
+                LegendTextLink("VRVP $layoutTag $srcTag", palette.textMuted) { onInspectIndicator("vrvp") }
             }
             if (cfg.bollinger.enabled) LegendTextLink("BB ${cfg.bollinger.period}", Color(0xFFA78BFA)) { onInspectIndicator("bollinger") }
             if (cfg.vwap.enabled) LegendTextLink("VWAP", Color(0xFFF59E0B)) { onInspectIndicator("vwap") }

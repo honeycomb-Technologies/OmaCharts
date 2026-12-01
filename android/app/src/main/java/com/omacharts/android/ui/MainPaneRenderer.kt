@@ -21,7 +21,7 @@ import kotlin.math.min
 
 /**
  * Full TradingView-grade main price chart renderer:
- * Grid, Volume Bars, Dynamic Visible-Range VRVP (240 rows default + VAH/VAL/POC),
+ * Grid, Volume Bars, TradingView World-Anchored VRVP (Number of Rows / Ticks Per Row + VAH/VAL/POC),
  * Ichimoku Cloud, Bollinger Bands, Keltner Channels, Session VWAP (±1σ/±2σ),
  * Candles/HeikinAshi/Hollow/Line, Parabolic SAR, Supertrend, All EMAs & SMAs,
  * All 15 Drawing Geometries + Live Preview + Touch Handles, Price Alerts, Mark Line & Crosshair.
@@ -118,25 +118,45 @@ fun DrawScope.drawMainPricePane(
 
         for (bin in vrvp.bins) {
             if (bin.totalVolume <= 0.0) continue
-            val yt = proj.priceToY(bin.priceHigh).coerceIn(0f, plotH)
-            val yb = proj.priceToY(bin.priceLow).coerceIn(0f, plotH)
-            val rh = max(1.1f, yb - yt - 0.5f)
+            val rawYt = proj.priceToY(bin.priceHigh)
+            val rawYb = proj.priceToY(bin.priceLow)
+            if (rawYb <= 0f || rawYt >= plotH) continue
+            val yt = rawYt.coerceIn(0f, plotH)
+            val yb = rawYb.coerceIn(0f, plotH)
+            val spanPx = abs(yb - yt)
+            val gap = when {
+                spanPx > 6.0f -> 1.1f
+                spanPx > 3.0f -> 0.5f
+                else -> 0f
+            }
+            val rh = max(1.0f, spanPx - gap)
             val tw = ((bin.totalVolume / vrvp.maxBinVolume) * maxW).toFloat()
             val alpha = if (bin.inValueArea) baseOpacity else baseOpacity * 0.34f
-            val xStart = if (rightSide) plotW - tw else 0f
 
             when (cfg.vrvp.mode) {
-                "total" -> drawRect(upCol.copy(alpha = alpha), Offset(xStart, yt), Size(tw, rh))
+                "total" -> {
+                    val xStart = if (rightSide) plotW - tw else 0f
+                    if (tw > 0.4f) drawRect(upCol.copy(alpha = alpha), Offset(xStart, yt), Size(tw, rh))
+                }
                 "delta" -> {
-                    val deltaCol = if (bin.upVolume >= bin.downVolume) palette.up else palette.down
-                    drawRect(deltaCol.copy(alpha = alpha), Offset(xStart, yt), Size(tw, rh))
+                    val delta = bin.upVolume - bin.downVolume
+                    val dw = ((abs(delta) / vrvp.maxAbsDelta) * maxW).toFloat().coerceAtLeast(0f)
+                    val deltaCol = if (delta >= 0.0) palette.up else palette.down
+                    val xStart = if (rightSide) plotW - dw else 0f
+                    if (dw > 0.4f) drawRect(deltaCol.copy(alpha = alpha), Offset(xStart, yt), Size(dw, rh))
                 }
                 else -> {
                     val upFrac = (bin.upVolume / bin.totalVolume).toFloat().coerceIn(0f, 1f)
                     val upW = tw * upFrac
                     val dnW = max(0f, tw - upW)
-                    if (dnW > 0.4f) drawRect(dnCol.copy(alpha = alpha), Offset(xStart, yt), Size(dnW, rh))
-                    if (upW > 0.4f) drawRect(upCol.copy(alpha = alpha), Offset(xStart + dnW, yt), Size(upW, rh))
+                    if (rightSide) {
+                        val xStart = plotW - tw
+                        if (dnW > 0.4f) drawRect(dnCol.copy(alpha = alpha), Offset(xStart, yt), Size(dnW, rh))
+                        if (upW > 0.4f) drawRect(upCol.copy(alpha = alpha), Offset(xStart + dnW, yt), Size(upW, rh))
+                    } else {
+                        if (upW > 0.4f) drawRect(upCol.copy(alpha = alpha), Offset(0f, yt), Size(upW, rh))
+                        if (dnW > 0.4f) drawRect(dnCol.copy(alpha = alpha), Offset(upW, yt), Size(dnW, rh))
+                    }
                 }
             }
         }

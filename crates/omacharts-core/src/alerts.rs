@@ -12,7 +12,7 @@ use crate::drawings::{Drawing, DrawingGeometry};
 use crate::indicators::extras::{SupertrendResult, compute_rsi_pane, compute_supertrend};
 use crate::indicators::math::compute_ema_series;
 use crate::indicators::vmc::{DivKind, DivSource, VmcBar, VmcResult, VmcSignalKind, compute_vmc_cipher_b};
-use crate::indicators::vrvp::{VolumeProfileResult, compute_volume_profile};
+use crate::indicators::vrvp::{VolumeProfileResult, compute_volume_profile_with_layout};
 use crate::indicators::{EmaConfig, IndicatorConfig, PriceSource};
 use crate::types::{Candle, format_price};
 use serde::{Deserialize, Serialize};
@@ -1126,11 +1126,13 @@ pub fn evaluate_alerts_for_context(
                     if owned_vrvp.is_none() {
                         let from = ctx.candles.len().saturating_sub(180);
                         let to = ctx.candles.len().saturating_sub(1);
-                        owned_vrvp = compute_volume_profile(
+                        owned_vrvp = compute_volume_profile_with_layout(
                             ctx.candles,
                             from,
                             to,
+                            ctx.indicators.vrvp.rows_layout,
                             ctx.indicators.vrvp.row_count,
+                            ctx.indicators.vrvp.ticks_per_row,
                             ctx.indicators.vrvp.value_area_pct,
                             ctx.indicators.vrvp.volume_source,
                             0.0,

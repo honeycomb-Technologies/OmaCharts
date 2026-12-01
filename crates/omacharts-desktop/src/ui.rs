@@ -19,7 +19,7 @@ use omacharts_core::alerts::{
 use omacharts_core::db::{LayoutMode, ThemePreset};
 use omacharts_core::drawings::{Drawing, DrawingGeometry, DrawingTool, LineStyleKind, MagnetMode};
 use omacharts_core::indicators::{
-    EmaConfig, GridMode, IndicatorConfig, PriceSource, SmaConfig, VrvpDisplayMode,
+    EmaConfig, GridMode, IndicatorConfig, PriceSource, SmaConfig, VrvpDisplayMode, VrvpRowsLayout,
     VrvpVolumeSource,
 };
 use omacharts_core::types::{
@@ -3294,7 +3294,7 @@ fn indicator_inspector_pane(s: &AppState, cfg_id: &str) -> El {
                 );
 
             let mut row_presets = row().gap(4.0).center_y();
-            for n in [24usize, 70, 120, 240, 360] {
+            for n in [24usize, 48, 100, 120, 240] {
                 let is_cur = vrvp.row_count == n;
                 row_presets = row_presets.child(
                     el()
@@ -3319,14 +3319,71 @@ fn indicator_inspector_pane(s: &AppState, cfg_id: &str) -> El {
                 );
             }
 
+            let mut tick_presets = row().gap(4.0).center_y();
+            for tk in [1usize, 5, 10, 25, 50, 100] {
+                let is_cur = vrvp.ticks_per_row == tk;
+                tick_presets = tick_presets.child(
+                    el()
+                        .key(format!("vrvp-ticks-{tk}"))
+                        .h(22.0)
+                        .px(7.0)
+                        .center()
+                        .radius(3.0)
+                        .fill(if is_cur { t.accent_soft } else { Color::TRANSPARENT })
+                        .hover_fill(t.surface_alt)
+                        .border(0.5, if is_cur { t.accent } else { t.border })
+                        .cursor(Cursor::Pointer)
+                        .child(
+                            text(tk.to_string())
+                                .font(TextStyle::new(10.0, if is_cur { 700.0 } else { 500.0 }).mono())
+                                .color(if is_cur { t.accent } else { t.text_muted }),
+                        )
+                        .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+                            tx.instant();
+                            st.workspace.indicators.vrvp.ticks_per_row = tk;
+                            st.save_workspace();
+                        }),
+                );
+            }
+
             fields = fields
                 .child(form_row("Enabled", flat_check("vrvp-en", vrvp.enabled, |st| {
                     st.workspace.indicators.vrvp.enabled = !st.workspace.indicators.vrvp.enabled;
                     st.save_workspace();
                 })))
                 .child(el().w_full().h(1.0).fill(t.border.alpha(0.5)))
-                .child(form_row("Row Size (8–500)", row_ctrl))
-                .child(form_row("Row Presets", row_presets))
+                .child(form_row(
+                    "Rows Layout",
+                    row()
+                        .gap(4.0)
+                        .child(seg_btn(
+                            "vrvp-layout-rows".into(),
+                            "Number of Rows",
+                            vrvp.rows_layout == VrvpRowsLayout::NumberOfRows,
+                            |st| {
+                                st.workspace.indicators.vrvp.rows_layout = VrvpRowsLayout::NumberOfRows;
+                                st.save_workspace();
+                            },
+                        ))
+                        .child(seg_btn(
+                            "vrvp-layout-ticks".into(),
+                            "Ticks Per Row",
+                            vrvp.rows_layout == VrvpRowsLayout::TicksPerRow,
+                            |st| {
+                                st.workspace.indicators.vrvp.rows_layout = VrvpRowsLayout::TicksPerRow;
+                                st.save_workspace();
+                            },
+                        )),
+                ));
+            if vrvp.rows_layout == VrvpRowsLayout::TicksPerRow {
+                fields = fields
+                    .child(form_row("Ticks Per Row", tick_presets));
+            } else {
+                fields = fields
+                    .child(form_row("Row Size (8–500)", row_ctrl))
+                    .child(form_row("Row Presets", row_presets));
+            }
+            fields = fields
                 .child(el().w_full().h(1.0).fill(t.border.alpha(0.5)))
                 .child(form_row(
                     "Volume Display",

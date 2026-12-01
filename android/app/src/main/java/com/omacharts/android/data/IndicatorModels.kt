@@ -76,7 +76,9 @@ data class KeltnerConfigDto(
 @Serializable
 data class VrvpConfigDto(
     val enabled: Boolean = true,
-    @SerialName("row_count") val rowCount: Int = 240,
+    @SerialName("rows_layout") val rowsLayout: String = "number-of-rows",
+    @SerialName("row_count") val rowCount: Int = 24,
+    @SerialName("ticks_per_row") val ticksPerRow: Int = 10,
     @SerialName("value_area_pct") val valueAreaPct: Double = 70.0,
     @SerialName("width_pct") val widthPct: Float = 24.0f,
     @SerialName("right_side") val rightSide: Boolean = true,
@@ -92,6 +94,7 @@ data class VrvpConfigDto(
     @SerialName("va_color") val vaColor: String = "#C084FC",
     @SerialName("rows_v2") val rowsV2: Boolean = true,
     @SerialName("rows_v3") val rowsV3: Boolean = true,
+    @SerialName("rows_v4") val rowsV4: Boolean = true,
 )
 
 @Serializable
