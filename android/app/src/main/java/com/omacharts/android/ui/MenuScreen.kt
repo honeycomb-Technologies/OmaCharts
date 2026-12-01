@@ -1,6 +1,7 @@
 package com.omacharts.android.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -42,10 +43,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omacharts.android.BuildConfig
 import com.omacharts.android.data.formatClockTime
 import com.omacharts.android.nativebridge.OmaCoreBridge
 import com.omacharts.android.widget.WatchlistRefreshWorker
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class MenuSubScreen {
     ROOT,
@@ -75,6 +79,7 @@ fun MenuScreen(
     var widgetRefreshNote by remember { mutableStateOf("Auto-updates on unlock & every 3m") }
     var armedAlarmCount by remember { mutableStateOf(0) }
     var totalLogCount by remember { mutableStateOf(0) }
+    var engineLoaded by remember { mutableStateOf(OmaCoreBridge.nativeLoaded) }
 
     fun refreshSyncMeta() {
         pairedUri = syncPrefs.getString(KEY_PAIRED_URI, "") ?: ""
@@ -84,6 +89,7 @@ fun MenuScreen(
 
     LaunchedEffect(subScreen) {
         if (subScreen == MenuSubScreen.ROOT) {
+            engineLoaded = withContext(Dispatchers.IO) { OmaCoreBridge.ensureLoaded() }
             val st = OmaCoreBridge.fetchAlertsState(context)
             armedAlarmCount = st.alerts.count { it.isArmed() }
             totalLogCount = st.logs.size
@@ -94,6 +100,14 @@ fun MenuScreen(
         if (!incomingPairUri.isNullOrBlank()) {
             subScreen = MenuSubScreen.DESKTOP_SYNC
         }
+    }
+
+    BackHandler(enabled = subScreen != MenuSubScreen.ROOT) {
+        if (subScreen == MenuSubScreen.DESKTOP_SYNC) {
+            refreshSyncMeta()
+            onConsumeIncomingPair()
+        }
+        subScreen = MenuSubScreen.ROOT
     }
 
     if (subScreen == MenuSubScreen.ALARMS) {
@@ -143,7 +157,7 @@ fun MenuScreen(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "OmaCharts v0.1.5",
+                text = "OmaCharts v${BuildConfig.VERSION_NAME}",
                 color = palette.textMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
@@ -215,7 +229,7 @@ fun MenuScreen(
                                     val ts = if (res.serverTime > 0L) res.serverTime else System.currentTimeMillis() / 1000L
                                     lastSyncSec = ts
                                     syncPrefs.edit().putLong(KEY_LAST_SYNC_SEC, ts).apply()
-                                    WatchlistRefreshWorker.triggerImmediate(context)
+                                    WatchlistRefreshWorker.triggerImmediate(context, force = true)
                                 }
                             }
                         }
@@ -258,7 +272,7 @@ fun MenuScreen(
                 palette = palette,
                 showChevron = false,
                 onClick = {
-                    WatchlistRefreshWorker.triggerImmediate(context)
+                    WatchlistRefreshWorker.triggerImmediate(context, force = true)
                     widgetRefreshNote = "Refreshed at ${formatClockTime(System.currentTimeMillis() / 1000L)}"
                 },
             )
@@ -274,7 +288,7 @@ fun MenuScreen(
             MenuRow(
                 icon = Icons.Outlined.Memory,
                 title = "Chart Engine",
-                subtitle = if (OmaCoreBridge.nativeLoaded) {
+                subtitle = if (engineLoaded) {
                     "Native Rust Core · arm64 · 9 Keyless Feeds"
                 } else {
                     "Native Core Unavailable"

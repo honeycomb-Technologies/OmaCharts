@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import com.omacharts.android.nativebridge.OmaCoreBridge
 import com.omacharts.android.widget.WatchlistRefreshWorker
 
 class OmaChartsApplication : Application() {
@@ -19,8 +20,9 @@ class OmaChartsApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Preload libomacharts_mobile.so off the Main thread immediately at process start
+        OmaCoreBridge.warmUpAsync()
         WatchlistRefreshWorker.scheduleAutoRefresh(this)
-        WatchlistRefreshWorker.triggerImmediate(this)
         runCatching {
             ContextCompat.registerReceiver(
                 this,

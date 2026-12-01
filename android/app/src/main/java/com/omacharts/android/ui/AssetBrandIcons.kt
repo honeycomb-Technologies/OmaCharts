@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -32,10 +33,18 @@ import androidx.compose.ui.unit.sp
 import com.omacharts.android.R
 import com.omacharts.android.data.parseHexColor
 import com.omacharts.android.nativebridge.OmaCoreBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Collections
 
-private val bitmapMemCache = LruCache<String, Bitmap>(128)
+private val imageBitmapMemCache = LruCache<String, ImageBitmap>(128)
 private val widgetBitmapMemCache = LruCache<String, Bitmap>(64)
+private val attemptedPrefetchSlugs: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+/** Computes the local logo cache directory directly without triggering [OmaCoreBridge] class init. */
+private fun localLogoDir(context: Context): File =
+    File(File(context.filesDir, "omacharts"), "logos")
 
 private fun decodeBoundedBitmap(path: String, maxSizePx: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -83,15 +92,15 @@ fun assetLogoSlug(symbolOrKey: String): String {
     return clean.ifEmpty { "asset" }
 }
 
-/** Loads the official downloaded PNG/JPEG/WebP brand logo from disk cache (bounded to 160px for in-app Compose). */
-fun loadCachedOfficialLogoBitmap(context: Context, symbolOrKey: String): Bitmap? {
-    val slug = assetLogoSlug(symbolOrKey)
-    bitmapMemCache.get(slug)?.let { return it }
-    val file = File(OmaCoreBridge.logoDir(context), "$slug.png")
+/** Decodes the cached official brand logo into an [ImageBitmap] (call on [Dispatchers.IO]). */
+private fun decodeCachedOfficialImageBitmap(context: Context, slug: String): ImageBitmap? {
+    imageBitmapMemCache.get(slug)?.let { return it }
+    val file = File(localLogoDir(context), "$slug.png")
     if (!file.isFile || file.length() < 64L) return null
     val bmp = decodeBoundedBitmap(file.absolutePath, 160) ?: return null
-    bitmapMemCache.put(slug, bmp)
-    return bmp
+    val img = bmp.asImageBitmap()
+    imageBitmapMemCache.put(slug, img)
+    return img
 }
 
 /**
@@ -101,7 +110,7 @@ fun loadCachedOfficialLogoBitmap(context: Context, symbolOrKey: String): Bitmap?
 fun loadWidgetSafeLogoBitmap(context: Context, symbolOrKey: String, maxSizePx: Int = 64): Bitmap? {
     val slug = assetLogoSlug(symbolOrKey)
     widgetBitmapMemCache.get(slug)?.let { return it }
-    val file = File(OmaCoreBridge.logoDir(context), "$slug.png")
+    val file = File(localLogoDir(context), "$slug.png")
     if (!file.isFile || file.length() < 64L) return null
     val bmp = decodeBoundedBitmap(file.absolutePath, maxSizePx) ?: return null
     widgetBitmapMemCache.put(slug, bmp)
@@ -140,8 +149,9 @@ fun resolveAssetDrawable(symbolOrKey: String): Int? {
 }
 
 /**
- * Renders the real official cached brand logo (downloaded from GeckoTerminal / OKX / Parqet / CoinGecko),
- * seamlessly auto-fetching into local cache on first sight and using vector/monogram fallback while loading.
+ * Renders the cached official brand logo with zero Main-thread disk I/O or JNI blocking:
+ * checks RAM cache synchronously, decodes from disk on [Dispatchers.IO], and falls back
+ * immediately to vector/monogram icons while fetching missing logos in the background.
  */
 @Composable
 fun AssetLogo(
@@ -151,21 +161,29 @@ fun AssetLogo(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var officialBmp by remember(symbolOrKey) {
-        mutableStateOf(loadCachedOfficialLogoBitmap(context, symbolOrKey))
-    }
+    val slug = remember(symbolOrKey) { assetLogoSlug(symbolOrKey) }
+    var officialImg by remember(slug) { mutableStateOf(imageBitmapMemCache.get(slug)) }
 
-    LaunchedEffect(symbolOrKey) {
-        if (officialBmp == null) {
+    LaunchedEffect(slug, symbolOrKey) {
+        if (officialImg != null) return@LaunchedEffect
+        val fromDisk = withContext(Dispatchers.IO) { decodeCachedOfficialImageBitmap(context, slug) }
+        if (fromDisk != null) {
+            officialImg = fromDisk
+            return@LaunchedEffect
+        }
+        if (attemptedPrefetchSlugs.add(slug)) {
             OmaCoreBridge.prefetchLogos(context, listOf(symbolOrKey))
-            officialBmp = loadCachedOfficialLogoBitmap(context, symbolOrKey)
+            val downloaded = withContext(Dispatchers.IO) { decodeCachedOfficialImageBitmap(context, slug) }
+            if (downloaded != null) {
+                officialImg = downloaded
+            }
         }
     }
 
-    val bmp = officialBmp
-    if (bmp != null) {
+    val img = officialImg
+    if (img != null) {
         Image(
-            bitmap = bmp.asImageBitmap(),
+            bitmap = img,
             contentDescription = symbolOrKey,
             contentScale = ContentScale.Crop,
             modifier = modifier

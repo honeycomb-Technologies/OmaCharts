@@ -11,34 +11,61 @@ import com.omacharts.android.data.OmaJson
 import com.omacharts.android.data.PriceAlertDto
 import com.omacharts.android.data.SyncResultDto
 import com.omacharts.android.data.TickerSnapshotDto
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import java.io.File
 
 /**
  * Direct JNI bridge into `libomacharts_mobile.so` (Rust `omacharts-core` + `omacharts-mobile-ffi`).
- * Shares the exact same SQLite schema, 9 keyless providers, 18 indicators, 15 drawing types,
- * price alerts, and HMAC-SHA256 LAN/Tailscale sync protocol as OmaCharts Desktop.
+ * Loads the native library lazily on [Dispatchers.IO] (pre-warmed from [OmaChartsApplication])
+ * so `System.loadLibrary` never stalls Main-thread frame rendering.
  */
 object OmaCoreBridge {
+    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val loadLock = Any()
+
+    @Volatile
+    private var loadAttempted: Boolean = false
+
     @Volatile
     var nativeLoaded: Boolean = false
         private set
 
-    init {
-        nativeLoaded = try {
-            System.loadLibrary("omacharts_mobile")
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
+    fun warmUpAsync() {
+        if (loadAttempted) return
+        preloadScope.launch { ensureLoaded() }
+    }
+
+    fun ensureLoaded(): Boolean {
+        if (loadAttempted) return nativeLoaded
+        synchronized(loadLock) {
+            if (!loadAttempted) {
+                nativeLoaded = try {
+                    System.loadLibrary("omacharts_mobile")
+                    true
+                } catch (_: UnsatisfiedLinkError) {
+                    false
+                }
+                loadAttempted = true
+            }
         }
+        return nativeLoaded
     }
 
     fun dbPath(context: Context): String {
         val dir = File(context.filesDir, "omacharts")
         if (!dir.exists()) dir.mkdirs()
         return File(dir, "omacharts.db").absolutePath
+    }
+
+    fun logoDir(context: Context): File {
+        val dir = File(File(context.filesDir, "omacharts"), "logos")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
     }
 
     @JvmStatic
@@ -95,14 +122,8 @@ object OmaCoreBridge {
     @JvmStatic
     private external fun ensureLogos(dbPath: String, keysCsv: String): String
 
-    fun logoDir(context: Context): File {
-        val dir = File(File(context.filesDir, "omacharts"), "logos")
-        if (!dir.exists()) dir.mkdirs()
-        return dir
-    }
-
     suspend fun prefetchLogos(context: Context, keys: List<String>): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded || keys.isEmpty()) return@withContext false
+        if (!ensureLoaded() || keys.isEmpty()) return@withContext false
         runCatching {
             ensureLogos(dbPath(context), keys.joinToString(","))
             true
@@ -110,12 +131,20 @@ object OmaCoreBridge {
     }
 
     suspend fun loadWidgetTickers(context: Context): List<TickerSnapshotDto> = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext emptyList()
+        if (!ensureLoaded()) return@withContext emptyList()
         runCatching {
             val raw = fetchWidgetTickers(dbPath(context))
             OmaJson.decodeFromString<List<TickerSnapshotDto>>(raw)
         }.getOrDefault(emptyList())
     }
+
+    /** Instant local SQLite cache-only chart load + indicator recompute (zero network I/O, <20ms). */
+    suspend fun loadCachedChartBundle(
+        context: Context,
+        marketKey: String,
+        timeframe: String,
+        priceType: String = "mark",
+    ): ChartBundleDto = loadChartBundle(context, marketKey, timeframe, priceType, beforeTs = -2L)
 
     suspend fun loadChartBundle(
         context: Context,
@@ -124,7 +153,7 @@ object OmaCoreBridge {
         priceType: String = "mark",
         beforeTs: Long = 0L,
     ): ChartBundleDto = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext ChartBundleDto(marketKey = marketKey, timeframe = timeframe)
+        if (!ensureLoaded()) return@withContext ChartBundleDto(marketKey = marketKey, timeframe = timeframe)
         runCatching {
             val raw = fetchChartBundle(dbPath(context), marketKey, timeframe, priceType, beforeTs)
             OmaJson.decodeFromString<ChartBundleDto>(raw)
@@ -132,7 +161,7 @@ object OmaCoreBridge {
     }
 
     suspend fun saveIndicators(context: Context, config: IndicatorConfigDto): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             val json = OmaJson.encodeToString(config)
             saveIndicatorConfig(dbPath(context), json)
@@ -141,7 +170,7 @@ object OmaCoreBridge {
     }
 
     suspend fun saveDrawing(context: Context, drawing: DrawingDto): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             val json = OmaJson.encodeToString(drawing)
             upsertDrawing(dbPath(context), json)
@@ -150,7 +179,7 @@ object OmaCoreBridge {
     }
 
     suspend fun clearAllDrawings(context: Context, marketKey: String): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             clearDrawings(dbPath(context), marketKey)
             true
@@ -158,7 +187,7 @@ object OmaCoreBridge {
     }
 
     suspend fun removeDrawing(context: Context, drawingId: String): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             deleteDrawing(dbPath(context), drawingId)
             true
@@ -166,7 +195,7 @@ object OmaCoreBridge {
     }
 
     suspend fun saveAlert(context: Context, alert: PriceAlertDto): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             val json = OmaJson.encodeToString(alert)
             upsertAlert(dbPath(context), json)
@@ -175,7 +204,7 @@ object OmaCoreBridge {
     }
 
     suspend fun removeAlert(context: Context, alertId: String): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             deleteAlert(dbPath(context), alertId)
             true
@@ -183,7 +212,7 @@ object OmaCoreBridge {
     }
 
     suspend fun fetchAlertsState(context: Context): AlertsStateDto = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext AlertsStateDto()
+        if (!ensureLoaded()) return@withContext AlertsStateDto()
         runCatching {
             val raw = loadAlertsState(dbPath(context))
             OmaJson.decodeFromString<AlertsStateDto>(raw)
@@ -191,7 +220,7 @@ object OmaCoreBridge {
     }
 
     suspend fun clearAllAlertLogs(context: Context): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             clearAlertLogs(dbPath(context))
             true
@@ -199,7 +228,7 @@ object OmaCoreBridge {
     }
 
     suspend fun runBackgroundAlertPoll(context: Context): List<AlertTriggerLogDto> = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext emptyList()
+        if (!ensureLoaded()) return@withContext emptyList()
         runCatching {
             val raw = pollBackgroundAlerts(dbPath(context))
             OmaJson.decodeFromString<List<AlertTriggerLogDto>>(raw)
@@ -207,7 +236,7 @@ object OmaCoreBridge {
     }
 
     suspend fun runPairAndSync(context: Context, qrUri: String): SyncResultDto = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext SyncResultDto(ok = false, error = "Native Rust core not loaded")
+        if (!ensureLoaded()) return@withContext SyncResultDto(ok = false, error = "Native Rust core not loaded")
         runCatching {
             val raw = pairAndSync(dbPath(context), qrUri.trim())
             OmaJson.decodeFromString<SyncResultDto>(raw)
@@ -215,7 +244,7 @@ object OmaCoreBridge {
     }
 
     suspend fun saveWidgetTokens(context: Context, keys: List<String>): Boolean = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext false
+        if (!ensureLoaded()) return@withContext false
         runCatching {
             setWidgetTokens(dbPath(context), keys.joinToString(","))
             true
@@ -223,7 +252,7 @@ object OmaCoreBridge {
     }
 
     suspend fun loadWidgetTokenKeys(context: Context): List<String> = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) {
+        if (!ensureLoaded()) {
             return@withContext listOf(
                 "strike:BTC-USD",
                 "strike:ADA-USD",
@@ -238,7 +267,7 @@ object OmaCoreBridge {
     }
 
     suspend fun searchAllMarkets(query: String): List<MarketInfoDto> = withContext(Dispatchers.IO) {
-        if (!nativeLoaded) return@withContext emptyList()
+        if (!ensureLoaded()) return@withContext emptyList()
         runCatching {
             val raw = searchMarkets(query)
             OmaJson.decodeFromString<List<MarketInfoDto>>(raw)

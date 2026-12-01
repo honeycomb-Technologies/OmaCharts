@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -75,10 +76,20 @@ fun ColorWheelPopover(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val init = remember(currentHex) { hexToHsv(currentHex) }
+    val init = remember { hexToHsv(currentHex) }
     var hue by remember { mutableFloatStateOf(init[0]) }
     var sat by remember { mutableFloatStateOf(init[1]) }
     var value by remember { mutableFloatStateOf(init[2].coerceAtLeast(0.15f)) }
+
+    // Sync only when currentHex changes externally (e.g. switching drawings) without jittering polar drag
+    LaunchedEffect(currentHex) {
+        if (!currentHex.equals(hsvToHex(hue, sat, value), ignoreCase = true)) {
+            val next = hexToHsv(currentHex)
+            hue = next[0]
+            sat = next[1]
+            value = next[2].coerceAtLeast(0.15f)
+        }
+    }
 
     val pickedHex = hsvToHex(hue, sat, value)
     val pickedColor = Color(parseHexColor(pickedHex))

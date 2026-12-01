@@ -73,6 +73,29 @@ class WatchlistRefreshWorker(
         private const val IMMEDIATE_WORK_NAME = "omacharts_watchlist_now"
         private const val ALARM_REQUEST_CODE = 4201
         private const val ALARM_INTERVAL_MS = 3L * 60L * 1000L
+        private const val IMMEDIATE_THROTTLE_MS = 30_000L
+
+        @Volatile
+        private var lastImmediateElapsedMs: Long = 0L
+
+        fun saveCachedTickers(context: Context, tickers: List<com.omacharts.android.data.TickerSnapshotDto>) {
+            if (tickers.isEmpty()) return
+            val nowSec = System.currentTimeMillis() / 1000L
+            val payloadJson = OmaJson.encodeToString(tickers)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(KEY_TICKERS_JSON, payloadJson)
+                .putLong(KEY_UPDATED_AT, nowSec)
+                .apply()
+        }
+
+        fun readCachedTickers(context: Context): List<com.omacharts.android.data.TickerSnapshotDto> {
+            val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_TICKERS_JSON, null)
+                ?: return emptyList()
+            return runCatching {
+                OmaJson.decodeFromString<List<com.omacharts.android.data.TickerSnapshotDto>>(raw)
+            }.getOrDefault(emptyList())
+        }
 
         private fun alarmPendingIntent(context: Context): PendingIntent {
             val intent = Intent(context, WatchlistAlarmReceiver::class.java).apply {
@@ -124,7 +147,12 @@ class WatchlistRefreshWorker(
             )
         }
 
-        fun triggerImmediate(context: Context) {
+        fun triggerImmediate(context: Context, force: Boolean = false) {
+            val now = SystemClock.elapsedRealtime()
+            if (!force && lastImmediateElapsedMs > 0L && (now - lastImmediateElapsedMs) < IMMEDIATE_THROTTLE_MS) {
+                return
+            }
+            lastImmediateElapsedMs = now
             val req = OneTimeWorkRequestBuilder<WatchlistRefreshWorker>().build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 IMMEDIATE_WORK_NAME,

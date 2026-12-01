@@ -51,6 +51,7 @@ import com.omacharts.android.data.formatSignedDelta
 import com.omacharts.android.data.formatSignedPct
 import com.omacharts.android.nativebridge.OmaCoreBridge
 import com.omacharts.android.widget.WatchlistRefreshWorker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -60,27 +61,41 @@ fun WatchlistScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tickers by remember { mutableStateOf<List<TickerSnapshotDto>>(emptyList()) }
-    var widgetKeys by remember { mutableStateOf<List<String>>(emptyList()) }
+    // Hydrate instantly from the shared widget cache so Watchlist renders on frame 0 with zero blank wait
+    var tickers by remember {
+        mutableStateOf(WatchlistRefreshWorker.readCachedTickers(context))
+    }
+    var widgetKeys by remember {
+        mutableStateOf(tickers.map { it.marketKey })
+    }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<MarketInfoDto>>(emptyList()) }
     var refreshing by remember { mutableStateOf(false) }
 
-    fun reload() {
+    fun reload(updateWidgetAfter: Boolean = false) {
         scope.launch {
             refreshing = true
-            widgetKeys = OmaCoreBridge.loadWidgetTokenKeys(context)
-            tickers = OmaCoreBridge.loadWidgetTickers(context)
-            WatchlistRefreshWorker.triggerImmediate(context)
+            val keys = OmaCoreBridge.loadWidgetTokenKeys(context)
+            widgetKeys = keys
+            val fresh = OmaCoreBridge.loadWidgetTickers(context)
+            if (fresh.isNotEmpty()) {
+                tickers = fresh
+                WatchlistRefreshWorker.saveCachedTickers(context, fresh)
+            }
+            if (updateWidgetAfter) {
+                WatchlistRefreshWorker.triggerImmediate(context, force = true)
+            }
             refreshing = false
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(Unit) { reload(updateWidgetAfter = false) }
 
     LaunchedEffect(searchQuery) {
-        if (searchQuery.trim().length >= 2) {
-            searchResults = OmaCoreBridge.searchAllMarkets(searchQuery.trim())
+        val trimmed = searchQuery.trim()
+        if (trimmed.length >= 2) {
+            delay(260L)
+            searchResults = OmaCoreBridge.searchAllMarkets(trimmed)
         } else {
             searchResults = emptyList()
         }
@@ -106,7 +121,7 @@ fun WatchlistScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { reload() }) {
+            IconButton(onClick = { reload(updateWidgetAfter = true) }) {
                 Icon(
                     imageVector = Icons.Outlined.Refresh,
                     contentDescription = "Refresh",
@@ -224,8 +239,12 @@ fun WatchlistScreen(
                                     val next = if (pinned) widgetKeys.filterNot { it == m.marketKey } else widgetKeys + m.marketKey
                                     widgetKeys = next
                                     OmaCoreBridge.saveWidgetTokens(context, next)
-                                    tickers = OmaCoreBridge.loadWidgetTickers(context)
-                                    WatchlistRefreshWorker.triggerImmediate(context)
+                                    val fresh = OmaCoreBridge.loadWidgetTickers(context)
+                                    if (fresh.isNotEmpty()) {
+                                        tickers = fresh
+                                        WatchlistRefreshWorker.saveCachedTickers(context, fresh)
+                                    }
+                                    WatchlistRefreshWorker.triggerImmediate(context, force = true)
                                 }
                             },
                         ) {
@@ -241,7 +260,6 @@ fun WatchlistScreen(
                 }
             }
         } else {
-            // Crisp TradingView column header strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -338,8 +356,10 @@ fun WatchlistScreen(
                                     val next = widgetKeys.filterNot { it == item.marketKey }
                                     widgetKeys = next
                                     OmaCoreBridge.saveWidgetTokens(context, next)
-                                    tickers = OmaCoreBridge.loadWidgetTickers(context)
-                                    WatchlistRefreshWorker.triggerImmediate(context)
+                                    val fresh = OmaCoreBridge.loadWidgetTickers(context)
+                                    tickers = fresh
+                                    WatchlistRefreshWorker.saveCachedTickers(context, fresh)
+                                    WatchlistRefreshWorker.triggerImmediate(context, force = true)
                                 }
                             },
                         ) {

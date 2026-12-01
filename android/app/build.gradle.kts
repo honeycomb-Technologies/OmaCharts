@@ -12,8 +12,8 @@ android {
         applicationId = "com.omacharts.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.1.5"
+        versionCode = 6
+        versionName = "0.1.6"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -37,6 +37,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

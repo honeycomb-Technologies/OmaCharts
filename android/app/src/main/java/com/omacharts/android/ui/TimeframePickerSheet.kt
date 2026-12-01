@@ -1,5 +1,6 @@
 package com.omacharts.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -123,6 +125,8 @@ fun TimeframePickerSheet(
         onAddCustom(normalized)
     }
 
+    BackHandler(onBack = onDismiss)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -137,7 +141,7 @@ fun TimeframePickerSheet(
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .background(palette.surface)
                 .border(1.dp, palette.border, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                .clickable(enabled = false) {}
+                .pointerInput(Unit) {}
                 .padding(vertical = 8.dp),
         ) {
             // Top bar: "+ Add custom interval..." matching TradingView's interval picker

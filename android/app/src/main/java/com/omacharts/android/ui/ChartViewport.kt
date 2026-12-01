@@ -126,7 +126,7 @@ class ChartViewportState {
         candleCount: Int,
     ) {
         if (candleCount <= 0) return
-        val factor = exp((totalDeltaXPx * 0.0052).toDouble()).coerceIn(0.12, 8.0)
+        val factor = exp(totalDeltaXPx * 0.0052).coerceIn(0.12, 8.0)
         val rightEdge = startVisStart + startVisCount * 0.88
         val nextCount = (startVisCount / factor).coerceIn(8.0, maxBarsFor(candleCount))
         val minStart = -nextCount * 0.45
@@ -197,7 +197,7 @@ class ChartViewportState {
         totalDeltaYPx: Float,
     ) {
         autoScale = false
-        val factor = exp((totalDeltaYPx * 0.0058).toDouble()).coerceIn(0.15, 8.0)
+        val factor = exp(totalDeltaYPx * 0.0058).coerceIn(0.15, 8.0)
         applyManualYTransform(startPMin, startPMax, panDeltaYPx = 0f, plotHeightPx = 1f, zoomFactor = factor)
     }
 }
@@ -216,31 +216,32 @@ data class ChartProjection(
 ) {
     val barCount: Int get() = candles.size
     val safeStepSec: Long get() = stepSec.coerceAtLeast(60L)
+    private val useLog: Boolean = logScale && pMin > 0.0 && pMax > pMin
+    private val lnPMin: Double = if (useLog) ln(pMin) else 0.0
+    private val lnSpan: Double = if (useLog) (ln(pMax) - lnPMin).coerceAtLeast(1e-12) else 1.0
+    private val linSpan: Double = (pMax - pMin).coerceAtLeast(1e-12)
+    private val invVisCount: Double = 1.0 / visCount.coerceAtLeast(1e-6)
+    private val invPlotW: Double = 1.0 / plotW.coerceAtLeast(1f).toDouble()
+    private val invPlotH: Double = 1.0 / plotH.coerceAtLeast(1f).toDouble()
 
-    fun idxToX(idx: Double): Float = (((idx - visStart) / visCount) * plotW).toFloat()
+    fun idxToX(idx: Double): Float = (((idx - visStart) * invVisCount) * plotW).toFloat()
 
-    fun xToIdx(x: Float): Double = visStart + (x.toDouble() / plotW.coerceAtLeast(1f).toDouble()) * visCount
+    fun xToIdx(x: Float): Double = visStart + (x.toDouble() * invPlotW) * visCount
 
     fun priceToY(price: Double): Float {
-        if (logScale && pMin > 0.0 && pMax > pMin) {
-            val safe = price.coerceAtLeast(1e-9)
-            val lMin = ln(pMin)
-            val lMax = ln(pMax)
-            val frac = (ln(safe) - lMin) / (lMax - lMin)
+        if (useLog) {
+            val frac = (ln(price.coerceAtLeast(1e-9)) - lnPMin) / lnSpan
             return ((1.0 - frac) * plotH).toFloat()
         }
-        val span = (pMax - pMin).coerceAtLeast(1e-12)
-        return ((1.0 - (price - pMin) / span) * plotH).toFloat()
+        return ((1.0 - (price - pMin) / linSpan) * plotH).toFloat()
     }
 
     fun yToPrice(y: Float): Double {
-        val frac = 1.0 - (y.toDouble() / plotH.coerceAtLeast(1f).toDouble())
-        if (logScale && pMin > 0.0 && pMax > pMin) {
-            val lMin = ln(pMin)
-            val lMax = ln(pMax)
-            return exp(lMin + frac * (lMax - lMin))
+        val frac = 1.0 - (y.toDouble() * invPlotH)
+        if (useLog) {
+            return exp(lnPMin + frac * lnSpan)
         }
-        return pMin + frac * (pMax - pMin)
+        return pMin + frac * linSpan
     }
 
     /** Maps unix timestamp (including extrapolated future/past timestamps!) to screen X. */
@@ -311,6 +312,17 @@ private val NICE_TIME_STEPS_SEC = longArrayOf(
     3600L, 7200L, 10800L, 14400L, 21600L, 28800L, 43200L,
     86400L, 172800L, 259200L, 432000L, 604800L, 1209600L, 2592000L,
 )
+
+private val LOCAL_CALENDAR: ThreadLocal<Calendar> = ThreadLocal.withInitial { Calendar.getInstance() }
+private val TICK_HHMM_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("HH:mm", Locale.getDefault())
+}
+private val TICK_MMMD_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("MMM d", Locale.getDefault())
+}
+private val TICK_MMM_FMT: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("MMM", Locale.getDefault())
+}
 
 /**
  * Computes evenly spaced TradingView-style nice-number price ticks (1, 2, 2.5, 5 × 10^n)
@@ -474,10 +486,10 @@ fun computeTimeAxisTicks(
         }
     }
 
-    val cal = Calendar.getInstance()
-    val hhmmFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    val mmmDFmt = SimpleDateFormat("MMM d", Locale.getDefault())
-    val mmmFmt = SimpleDateFormat("MMM", Locale.getDefault())
+    val cal = LOCAL_CALENDAR.get()!!
+    val hhmmFmt = TICK_HHMM_FMT.get()!!
+    val mmmDFmt = TICK_MMMD_FMT.get()!!
+    val mmmFmt = TICK_MMM_FMT.get()!!
 
     // Align base to local midnight at or before tStart so ticks land cleanly on 00:00, 06:00, 12:00, 18:00
     cal.timeInMillis = tStart * 1000L
