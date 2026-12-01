@@ -178,7 +178,6 @@ fun ChartScreen(
     var undoStack by remember { mutableStateOf<List<List<DrawingDto>>>(emptyList()) }
     var activeTool by remember { mutableStateOf(MobileDrawingTool.CURSOR) }
     var selectedDrawingId by remember { mutableStateOf<String?>(null) }
-    var openEditPopover by remember(selectedDrawingId) { mutableStateOf(EditBarPopover.NONE) }
     var saveDrawingJob by remember { mutableStateOf<Job?>(null) }
     val suppressDrawingSyncUntilMs = remember { LongArray(1) }
     var draftPreview by remember { mutableStateOf<DrawingDraftPreview?>(null) }
@@ -197,14 +196,6 @@ fun ChartScreen(
 
     var crosshairIdx by remember { mutableStateOf<Int?>(null) }
     var crosshairPrice by remember { mutableStateOf<Double?>(null) }
-
-    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowSec = System.currentTimeMillis() / 1000L
-            delay(1000L)
-        }
-    }
 
     fun shouldBackfillLeftEdge(candleCount: Int): Boolean {
         if (candleCount <= 0 || candleCount >= 50_000) return false
@@ -480,7 +471,6 @@ fun ChartScreen(
         }
     }
 
-    val countdownText = formatCountdown(remainingCandleCloseSec(nowSec, timeframe))
     val topBarTimeframes = remember(pinnedTimeframes) {
         sortTimeframesChronologically(pinnedTimeframes)
     }
@@ -896,8 +886,7 @@ fun ChartScreen(
             val selectedDrawing = localDrawings.firstOrNull { it.id == selectedDrawingId }
 
             // ==================== MAIN BODY: GROUPED RAIL + CHART + AXES ====================
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                Row(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (isWideUnfolded) {
                     AdaptiveGroupedDrawingRail(
                         activeTool = activeTool,
@@ -944,8 +933,9 @@ fun ChartScreen(
                         val oscWeight = if (oscCount > 0) (1.0f - mainWeight) / oscCount else 0f
 
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // ---------- MAIN PRICE PANE + RIGHT PRICE Y-AXIS ----------
-                            Row(modifier = Modifier.fillMaxWidth().weight(mainWeight)) {
+                            // ---------- MAIN PRICE PANE + RIGHT PRICE Y-AXIS + FLOATING DRAWING EDIT PILL ----------
+                            Box(modifier = Modifier.fillMaxWidth().weight(mainWeight)) {
+                                Row(modifier = Modifier.fillMaxSize()) {
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
@@ -1676,20 +1666,54 @@ fun ChartScreen(
                                                     softWrap = false,
                                                 )
                                                 if (cfg.showCountdown) {
-                                                    Text(
-                                                        text = countdownText,
-                                                        color = Color.White.copy(alpha = 0.92f),
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontWeight = FontWeight.Medium,
-                                                        fontSize = 10.5.sp,
-                                                        lineHeight = 12.5.sp,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                    )
+                                                    LiveCountdownText(timeframe = timeframe)
                                                 }
                                             }
                                         }
                                     }
+                                }
+                                }
+
+                                // Sleek compact floating Drawing Edit Pill (sibling above Canvas + Y-Axis,
+                                // spanning full width so all 7 buttons keep generous targets with zero clipping!)
+                                if (selectedDrawing != null) {
+                                    val drwAlarmCount = data.alerts.count {
+                                        it.isArmed() && it.targetDrawingId() == selectedDrawing.id
+                                    }
+                                    FloatingDrawingEditBar(
+                                        drawing = selectedDrawing,
+                                        armedAlertCount = drwAlarmCount,
+                                        palette = palette,
+                                        onColorChangeLive = { hex ->
+                                            commitDrawing(
+                                                drawing = selectedDrawing.copy(color = hex),
+                                                selectAfter = true,
+                                                recordUndo = false,
+                                                debounceMs = 150L,
+                                            )
+                                        },
+                                        onColorCommit = {
+                                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
+                                                commitDrawing(latest, selectAfter = true, recordUndo = false, debounceMs = 0L)
+                                            }
+                                        },
+                                        onUpdate = { updated ->
+                                            commitDrawing(updated, selectAfter = true, recordUndo = true, debounceMs = 0L)
+                                        },
+                                        onSetAlarm = {
+                                            alarmSeed = AlarmSheetSeed(
+                                                targetTab = MobileAlarmTargetTab.DRAWING,
+                                                drawingId = selectedDrawing.id,
+                                                openTab = 0,
+                                            )
+                                            showAlertsSheet = true
+                                        },
+                                        onDelete = { deleteSelectedDrawing(selectedDrawing.id) },
+                                        onClose = { selectedDrawingId = null },
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                                    )
                                 }
                             }
 
@@ -1931,87 +1955,6 @@ fun ChartScreen(
                         }
                     }
                 }
-                }
-
-                // Popover (Color Wheel / Width / Style) floats cleanly above the bottom edit dock
-                if (selectedDrawing != null && openEditPopover != EditBarPopover.NONE) {
-                    DrawingEditPopoverOverlay(
-                        drawing = selectedDrawing,
-                        openPopover = openEditPopover,
-                        palette = palette,
-                        onColorChangeLive = { hex ->
-                            commitDrawing(
-                                drawing = selectedDrawing.copy(color = hex),
-                                selectAfter = true,
-                                recordUndo = false,
-                                debounceMs = 150L,
-                            )
-                        },
-                        onUpdate = { updated ->
-                            commitDrawing(updated, selectAfter = true, recordUndo = true, debounceMs = 0L)
-                        },
-                        onDismissPopover = {
-                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
-                                commitDrawing(latest, selectAfter = true, recordUndo = false, debounceMs = 0L)
-                            }
-                            openEditPopover = EditBarPopover.NONE
-                        },
-                    )
-                }
-            }
-
-            // Dedicated NON-OVERLAPPING bottom Drawing Edit Dock (completely outside Canvas!)
-            if (selectedDrawing != null) {
-                val drwAlarmCount = data?.alerts.orEmpty().count {
-                    it.isArmed() && it.targetDrawingId() == selectedDrawing.id
-                }
-                DrawingEditDockBar(
-                    drawing = selectedDrawing,
-                    openPopover = openEditPopover,
-                    armedAlertCount = drwAlarmCount,
-                    palette = palette,
-                    onTogglePopover = { target ->
-                        if (openEditPopover == EditBarPopover.COLOR_WHEEL && target != EditBarPopover.COLOR_WHEEL) {
-                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
-                                commitDrawing(latest, selectAfter = true, recordUndo = false, debounceMs = 0L)
-                            }
-                        }
-                        if (target == EditBarPopover.COLOR_WHEEL && openEditPopover != EditBarPopover.COLOR_WHEEL) {
-                            pushUndoSnapshot()
-                        }
-                        openEditPopover = if (openEditPopover == target) EditBarPopover.NONE else target
-                    },
-                    onToggleLock = {
-                        commitDrawing(
-                            drawing = selectedDrawing.copy(locked = !selectedDrawing.locked),
-                            selectAfter = true,
-                            recordUndo = true,
-                            debounceMs = 0L,
-                        )
-                    },
-                    onSetAlarm = {
-                        openEditPopover = EditBarPopover.NONE
-                        alarmSeed = AlarmSheetSeed(
-                            targetTab = MobileAlarmTargetTab.DRAWING,
-                            drawingId = selectedDrawing.id,
-                            openTab = 0,
-                        )
-                        showAlertsSheet = true
-                    },
-                    onDelete = {
-                        openEditPopover = EditBarPopover.NONE
-                        deleteSelectedDrawing(selectedDrawing.id)
-                    },
-                    onClose = {
-                        if (openEditPopover == EditBarPopover.COLOR_WHEEL) {
-                            localDrawings.firstOrNull { it.id == selectedDrawing.id }?.let { latest ->
-                                commitDrawing(latest, selectAfter = false, recordUndo = false, debounceMs = 0L)
-                            }
-                        }
-                        openEditPopover = EditBarPopover.NONE
-                        selectedDrawingId = null
-                    },
-                )
             }
         }
 
@@ -2378,4 +2321,26 @@ private fun OscillatorPaneRow(
             }
         }
     }
+}
+
+/** Isolated 1-second candle-close countdown ticker so ticking never recomposes the whole chart screen. */
+@Composable
+private fun LiveCountdownText(timeframe: String) {
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowSec = System.currentTimeMillis() / 1000L
+            delay(1000L)
+        }
+    }
+    Text(
+        text = formatCountdown(remainingCandleCloseSec(nowSec, timeframe)),
+        color = Color.White.copy(alpha = 0.92f),
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.5.sp,
+        lineHeight = 12.5.sp,
+        maxLines = 1,
+        softWrap = false,
+    )
 }

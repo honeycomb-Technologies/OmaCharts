@@ -143,7 +143,7 @@ fun MenuScreen(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "OmaCharts v0.1.4",
+                text = "OmaCharts v0.1.5",
                 color = palette.textMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,

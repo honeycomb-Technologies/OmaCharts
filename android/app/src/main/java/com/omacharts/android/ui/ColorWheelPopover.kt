@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,19 +97,20 @@ fun ColorWheelPopover(
 
     Column(
         modifier = modifier
-            .width(268.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .width(252.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(palette.surface.copy(alpha = 0.98f))
-            .border(0.75.dp, palette.border, RoundedCornerShape(14.dp))
-            .absorbTouches()
-            .padding(14.dp),
+            .border(0.75.dp, palette.border, RoundedCornerShape(12.dp))
+            .pointerInput(Unit) {}
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Touch-draggable Polar HSV Color Wheel
         Canvas(
             modifier = Modifier
-                .size(196.dp)
+                .size(172.dp)
+                .semantics { contentDescription = "HSV color wheel" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -177,11 +180,12 @@ fun ColorWheelPopover(
             drawCircle(pickedColor, radius = 7.dp.toPx(), center = handle)
         }
 
-        // Touch-draggable Brightness (Value) Slider (38dp tall touch zone)
+        // Touch-draggable Brightness (Value) Slider (34dp tall touch zone)
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
+                .height(34.dp)
+                .semantics { contentDescription = "Brightness slider" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -224,10 +228,10 @@ fun ColorWheelPopover(
             drawCircle(pickedColor, radius = 6.5.dp.toPx(), center = Offset(tx, ty))
         }
 
-        // Quick Preset Swatches (2 rows of 4 with 46dp touch targets)
+        // Quick Preset Swatches (2 rows of 4 with 42dp touch targets)
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             DRAWING_PALETTE_HEX.chunked(4).forEach { rowHexes ->
                 Row(
@@ -239,8 +243,9 @@ fun ColorWheelPopover(
                         val selected = pickedHex.equals(hex, ignoreCase = true)
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(42.dp)
                                 .clip(CircleShape)
+                                .semantics { contentDescription = "Swatch $hex" }
                                 .clickable {
                                     val next = hexToHsv(hex)
                                     hue = next[0]
@@ -252,7 +257,7 @@ fun ColorWheelPopover(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
+                                    .size(24.dp)
                                     .clip(CircleShape)
                                     .background(Color(parseHexColor(hex)))
                                     .border(
@@ -274,33 +279,33 @@ fun ColorWheelPopover(
         ) {
             Box(
                 modifier = Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(pickedColor)
-                    .border(0.75.dp, palette.border, RoundedCornerShape(5.dp)),
+                    .border(0.75.dp, palette.border, RoundedCornerShape(4.dp)),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = pickedHex,
                 color = palette.textMuted,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 13.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
             Box(
                 modifier = Modifier
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(palette.accentSoft)
                     .clickable(onClick = onDone)
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "Done",
                     color = palette.accent,
-                    fontSize = 14.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

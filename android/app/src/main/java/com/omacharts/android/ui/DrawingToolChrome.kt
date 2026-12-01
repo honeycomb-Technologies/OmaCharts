@@ -4,19 +4,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -28,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AddAlert
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
@@ -37,8 +30,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +46,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -369,7 +367,7 @@ fun DrawingToolFlyoutMenu(
             .clip(RoundedCornerShape(8.dp))
             .background(palette.surface)
             .border(0.5.dp, palette.border, RoundedCornerShape(8.dp))
-            .absorbTouches()
+            .pointerInput(Unit) {}
             .padding(vertical = 5.dp),
     ) {
         Text(
@@ -495,24 +493,7 @@ fun CompactDrawingStrip(
     }
 }
 
-/**
- * Cleanly absorbs stray touches on a floating panel/popover without adding a competing
- * parent `.clickable` node (so child buttons always receive clicks cleanly while nothing
- * ever leaks through to siblings behind the panel).
- */
-fun Modifier.absorbTouches(): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        if (!down.isConsumed) down.consume()
-        while (true) {
-            val ev = awaitPointerEvent()
-            ev.changes.forEach { if (!it.isConsumed) it.consume() }
-            if (ev.changes.none { it.pressed }) break
-        }
-    }
-}
-
-enum class EditBarPopover {
+private enum class EditBarPopover {
     NONE,
     COLOR_WHEEL,
     WIDTH,
@@ -520,348 +501,268 @@ enum class EditBarPopover {
 }
 
 /**
- * Popover overlay (Color Wheel / Width / Style) rendered cleanly above [DrawingEditDockBar].
- * Tapping the dimmed area outside the popover closes ONLY the popover — never the edit dock.
+ * Sleek, compact TradingView Floating Drawing Edit Pill:
+ * `[●]  2px  —  |  [🔔 1]  |  [🔓]  [🗑]  [✕]`
+ * - Uses Compose's empty `.pointerInput(Unit) {}` surface barrier (the same mechanism Material3 Surface uses):
+ *   stops sibling hit-testing from ever leaking to the chart Canvas behind it, WITHOUT consuming MOVE events
+ *   so child `.clickable` buttons register 100% reliably even on real finger taps with micro-movement.
+ * - Spans full chart+axis width so all 7 controls keep comfortable 42–54dp × 44dp hit targets with zero clipping.
  */
 @Composable
-fun DrawingEditPopoverOverlay(
+fun FloatingDrawingEditBar(
     drawing: DrawingDto,
-    openPopover: EditBarPopover,
-    palette: OmaPalette,
-    onColorChangeLive: (String) -> Unit,
-    onUpdate: (DrawingDto) -> Unit,
-    onDismissPopover: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (openPopover == EditBarPopover.NONE) return
-
-    Box(modifier = modifier.fillMaxSize()) {
-        // Scrim sibling behind popover: tapping outside closes ONLY the popover, never the edit dock
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.22f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismissPopover,
-                ),
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .absorbTouches(),
-        ) {
-            when (openPopover) {
-                EditBarPopover.COLOR_WHEEL -> {
-                    ColorWheelPopover(
-                        currentHex = drawing.color,
-                        palette = palette,
-                        onColorChange = onColorChangeLive,
-                        onDone = onDismissPopover,
-                    )
-                }
-                EditBarPopover.WIDTH -> {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.surface.copy(alpha = 0.98f))
-                            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                            .absorbTouches()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(1f, 2f, 3f, 4f).forEach { w ->
-                            val active = kotlin.math.abs(drawing.lineWidth - w) < 0.55f
-                            EditBarPopoverOption("${w.toInt()}px", active, palette) {
-                                onUpdate(drawing.copy(lineWidth = w))
-                                onDismissPopover()
-                            }
-                        }
-                    }
-                }
-                EditBarPopover.STYLE -> {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.surface.copy(alpha = 0.98f))
-                            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
-                            .absorbTouches()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf("solid" to "Solid", "dashed" to "Dashed", "dotted" to "Dotted").forEach { (k, lbl) ->
-                            EditBarPopoverOption(lbl, drawing.lineStyle == k, palette) {
-                                onUpdate(drawing.copy(lineStyle = k))
-                                onDismissPopover()
-                            }
-                        }
-                    }
-                }
-                EditBarPopover.NONE -> {}
-            }
-        }
-    }
-}
-
-/**
- * Full-width, non-overlapping bottom Drawing Edit Dock placed below the chart X-axis:
- * - Zero overlap with chart Canvas (impossible for taps on or near any button to deselect/close)
- * - Huge, labeled 52dp+ thumb targets spanning the full screen width (2-row on narrow cover screens,
- *   1-row on unfolded Z Fold / tablets).
- */
-@Composable
-fun DrawingEditDockBar(
-    drawing: DrawingDto,
-    openPopover: EditBarPopover,
     armedAlertCount: Int,
     palette: OmaPalette,
-    onTogglePopover: (EditBarPopover) -> Unit,
-    onToggleLock: () -> Unit,
+    onColorChangeLive: (String) -> Unit,
+    onColorCommit: () -> Unit,
+    onUpdate: (DrawingDto) -> Unit,
     onSetAlarm: () -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var openPopover by remember(drawing.id) { mutableStateOf(EditBarPopover.NONE) }
     val canAlarm = isAlertableDrawing(drawing)
-    val amber = Color(0xFFF59E0B)
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(palette.surface)
-            .absorbTouches(),
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        HorizontalDivider(color = palette.border, thickness = 0.75.dp)
+        when (openPopover) {
+            EditBarPopover.COLOR_WHEEL -> {
+                ColorWheelPopover(
+                    currentHex = drawing.color,
+                    palette = palette,
+                    onColorChange = onColorChangeLive,
+                    onDone = {
+                        onColorCommit()
+                        openPopover = EditBarPopover.NONE
+                    },
+                )
+            }
+            EditBarPopover.WIDTH -> {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surface.copy(alpha = 0.98f))
+                        .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
+                        .pointerInput(Unit) {}
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(1f, 2f, 3f, 4f).forEach { w ->
+                        val active = kotlin.math.abs(drawing.lineWidth - w) < 0.55f
+                        EditBarPopoverOption("${w.toInt()}px", active, palette) {
+                            onUpdate(drawing.copy(lineWidth = w))
+                            openPopover = EditBarPopover.NONE
+                        }
+                    }
+                }
+            }
+            EditBarPopover.STYLE -> {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surface.copy(alpha = 0.98f))
+                        .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
+                        .pointerInput(Unit) {}
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf("solid" to "Solid", "dashed" to "Dashed", "dotted" to "Dotted").forEach { (k, lbl) ->
+                        EditBarPopoverOption(lbl, drawing.lineStyle == k, palette) {
+                            onUpdate(drawing.copy(lineStyle = k))
+                            openPopover = EditBarPopover.NONE
+                        }
+                    }
+                }
+            }
+            EditBarPopover.NONE -> {}
+        }
 
-        BoxWithConstraints(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.surface.copy(alpha = 0.96f))
+                .border(0.75.dp, palette.border, RoundedCornerShape(12.dp))
+                .pointerInput(Unit) {}
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val compactTwoRow = maxWidth < 430.dp
-
-            val colorItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = "Color",
-                    active = openPopover == EditBarPopover.COLOR_WHEEL,
-                    palette = palette,
-                    modifier = mod,
-                    onClick = { onTogglePopover(EditBarPopover.COLOR_WHEEL) },
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color(parseHexColor(drawing.color)))
-                            .border(
-                                width = if (openPopover == EditBarPopover.COLOR_WHEEL) 2.5.dp else 1.25.dp,
-                                color = if (openPopover == EditBarPopover.COLOR_WHEEL) palette.text else palette.border,
-                                shape = CircleShape,
-                            ),
-                    )
-                }
+            // Color Wheel trigger dot
+            Box(
+                modifier = Modifier
+                    .size(width = 42.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (openPopover == EditBarPopover.COLOR_WHEEL) palette.accentSoft else Color.Transparent)
+                    .semantics { contentDescription = "Drawing color" }
+                    .clickable {
+                        if (openPopover == EditBarPopover.COLOR_WHEEL) {
+                            onColorCommit()
+                            openPopover = EditBarPopover.NONE
+                        } else {
+                            openPopover = EditBarPopover.COLOR_WHEEL
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(parseHexColor(drawing.color)))
+                        .border(
+                            width = if (openPopover == EditBarPopover.COLOR_WHEEL) 2.5.dp else 1.25.dp,
+                            color = if (openPopover == EditBarPopover.COLOR_WHEEL) palette.text else palette.border,
+                            shape = CircleShape,
+                        ),
+                )
             }
 
-            val widthItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = "Width",
-                    active = openPopover == EditBarPopover.WIDTH,
-                    palette = palette,
-                    modifier = mod,
-                    onClick = { onTogglePopover(EditBarPopover.WIDTH) },
-                ) {
-                    Text(
-                        text = "${drawing.lineWidth.toInt().coerceAtLeast(1)}px",
-                        color = if (openPopover == EditBarPopover.WIDTH) palette.accent else palette.text,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
+            // Stroke Width trigger
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (openPopover == EditBarPopover.WIDTH) palette.accentSoft else Color.Transparent)
+                    .semantics { contentDescription = "Line width" }
+                    .clickable {
+                        if (openPopover == EditBarPopover.COLOR_WHEEL) onColorCommit()
+                        openPopover = if (openPopover == EditBarPopover.WIDTH) EditBarPopover.NONE else EditBarPopover.WIDTH
+                    }
+                    .padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "${drawing.lineWidth.toInt().coerceAtLeast(1)}px",
+                    color = if (openPopover == EditBarPopover.WIDTH) palette.accent else palette.text,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
             }
 
-            val styleLabel = when (drawing.lineStyle) {
-                "dashed" -> "Dash"
-                "dotted" -> "Dot"
-                else -> "Solid"
-            }
-            val styleItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = styleLabel,
-                    active = openPopover == EditBarPopover.STYLE,
-                    palette = palette,
-                    modifier = mod,
-                    onClick = { onTogglePopover(EditBarPopover.STYLE) },
-                ) {
-                    Text(
-                        text = when (drawing.lineStyle) {
-                            "dashed" -> "- -"
-                            "dotted" -> "···"
-                            else -> "—"
-                        },
-                        color = if (openPopover == EditBarPopover.STYLE || drawing.lineStyle != "solid") palette.accent else palette.text,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
+            // Line Style trigger
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 40.dp, minHeight = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (openPopover == EditBarPopover.STYLE) palette.accentSoft else Color.Transparent)
+                    .semantics { contentDescription = "Line style" }
+                    .clickable {
+                        if (openPopover == EditBarPopover.COLOR_WHEEL) onColorCommit()
+                        openPopover = if (openPopover == EditBarPopover.STYLE) EditBarPopover.NONE else EditBarPopover.STYLE
+                    }
+                    .padding(horizontal = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when (drawing.lineStyle) {
+                        "dashed" -> "- -"
+                        "dotted" -> "···"
+                        else -> "—"
+                    },
+                    color = if (openPopover == EditBarPopover.STYLE || drawing.lineStyle != "solid") palette.accent else palette.textMuted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
             }
 
-            val alarmItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = if (armedAlertCount > 0) "Alarm ($armedAlertCount)" else "Alarm",
-                    active = armedAlertCount > 0,
-                    activeTint = amber,
-                    activeBg = amber.copy(alpha = 0.16f),
-                    palette = palette,
-                    modifier = mod,
-                    onClick = onSetAlarm,
+            if (canAlarm) {
+                Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(palette.border))
+                val amber = Color(0xFFF59E0B)
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (armedAlertCount > 0) amber.copy(alpha = 0.18f) else Color.Transparent)
+                        .clickable {
+                            if (openPopover == EditBarPopover.COLOR_WHEEL) onColorCommit()
+                            openPopover = EditBarPopover.NONE
+                            onSetAlarm()
+                        }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AddAlert,
                         contentDescription = "Set Alarm on Drawing",
-                        tint = if (armedAlertCount > 0) amber else palette.text,
-                        modifier = Modifier.size(23.dp),
+                        tint = if (armedAlertCount > 0) amber else palette.textMuted,
+                        modifier = Modifier.size(22.dp),
                     )
-                }
-            }
-
-            val lockItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = if (drawing.locked) "Locked" else "Lock",
-                    active = drawing.locked,
-                    palette = palette,
-                    modifier = mod,
-                    onClick = onToggleLock,
-                ) {
-                    Icon(
-                        imageVector = if (drawing.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                        contentDescription = if (drawing.locked) "Unlock drawing" else "Lock drawing",
-                        tint = if (drawing.locked) palette.accent else palette.text,
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-            }
-
-            val deleteItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = "Delete",
-                    active = false,
-                    labelColorOverride = palette.down,
-                    palette = palette,
-                    modifier = mod,
-                    onClick = onDelete,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Delete drawing",
-                        tint = palette.down,
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-            }
-
-            val doneItem: @Composable (Modifier) -> Unit = { mod ->
-                DockActionCell(
-                    label = "Done",
-                    active = false,
-                    palette = palette,
-                    modifier = mod,
-                    onClick = onClose,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Check,
-                        contentDescription = "Close editor",
-                        tint = palette.textMuted,
-                        modifier = Modifier.size(23.dp),
-                    )
-                }
-            }
-
-            if (compactTwoRow) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        colorItem(Modifier.weight(1f))
-                        widthItem(Modifier.weight(1f))
-                        styleItem(Modifier.weight(1f))
-                        if (canAlarm) alarmItem(Modifier.weight(1f))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        lockItem(Modifier.weight(1f))
-                        deleteItem(Modifier.weight(1f))
-                        doneItem(Modifier.weight(1f))
+                    if (armedAlertCount > 0) {
+                        Text(
+                            text = armedAlertCount.toString(),
+                            color = amber,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    colorItem(Modifier.weight(1f))
-                    widthItem(Modifier.weight(1f))
-                    styleItem(Modifier.weight(1f))
-                    if (canAlarm) alarmItem(Modifier.weight(1f))
-                    lockItem(Modifier.weight(1f))
-                    deleteItem(Modifier.weight(1f))
-                    doneItem(Modifier.weight(1f))
-                }
+            }
+
+            Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(palette.border))
+
+            // Lock toggle
+            Box(
+                modifier = Modifier
+                    .size(width = 42.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (drawing.locked) palette.accentSoft else Color.Transparent)
+                    .clickable { onUpdate(drawing.copy(locked = !drawing.locked)) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (drawing.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                    contentDescription = if (drawing.locked) "Unlock drawing" else "Lock drawing",
+                    tint = if (drawing.locked) palette.accent else palette.textMuted,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            // Delete
+            Box(
+                modifier = Modifier
+                    .size(width = 42.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Delete drawing",
+                    tint = palette.down,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            // Close
+            Box(
+                modifier = Modifier
+                    .size(width = 42.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        if (openPopover == EditBarPopover.COLOR_WHEEL) onColorCommit()
+                        onClose()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Close editor",
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(21.dp),
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun DockActionCell(
-    label: String,
-    active: Boolean,
-    palette: OmaPalette,
-    modifier: Modifier = Modifier,
-    activeTint: Color = palette.accent,
-    activeBg: Color = palette.accentSoft,
-    labelColorOverride: Color? = null,
-    onClick: () -> Unit,
-    iconContent: @Composable () -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .height(52.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) activeBg else palette.surfaceAlt.copy(alpha = 0.55f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier.height(26.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            iconContent()
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = labelColorOverride ?: if (active) activeTint else palette.textMuted,
-            fontSize = 11.5.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
     }
 }
 
@@ -874,17 +775,17 @@ private fun EditBarPopoverOption(
 ) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = 58.dp, minHeight = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) palette.accentSoft else palette.surfaceAlt.copy(alpha = 0.6f))
+            .defaultMinSize(minWidth = 50.dp, minHeight = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = if (active) palette.accent else palette.text,
-            fontSize = 15.5.sp,
+            fontSize = 14.5.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
