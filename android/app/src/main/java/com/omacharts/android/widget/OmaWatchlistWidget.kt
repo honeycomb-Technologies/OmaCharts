@@ -3,6 +3,8 @@ package com.omacharts.android.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -14,9 +16,11 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
@@ -42,25 +46,31 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.omacharts.android.MainActivity
+import com.omacharts.android.R
 import com.omacharts.android.data.OmaJson
 import com.omacharts.android.data.TickerSnapshotDto
 import com.omacharts.android.data.formatPrice
 import com.omacharts.android.data.formatSignedDelta
 import com.omacharts.android.data.formatSignedPct
 import com.omacharts.android.data.parseHexColor
-import com.omacharts.android.ui.loadCachedOfficialLogoBitmap
+import com.omacharts.android.ui.loadWidgetSafeLogoBitmap
 import com.omacharts.android.ui.resolveAssetDrawable
 
 /**
  * Sleek, brandless, headerless Home Screen Watchlist Widget:
  * - Zero top bar, zero branding, zero title clutter — pure watchlist rows only
- * - Authentic native VectorDrawable asset brand symbols (BTC, ADA, NIGHT, SOL, ETH, NVDA, etc.)
+ * - SizeMode.Exact for crisp Galaxy Z Fold Cover <-> Unfolded screen transitions
+ * - Binder-IPC-safe 64×64px bounded logos (~16 KB max each, zero TransactionTooLargeException)
+ * - Renders a direct Column whenever items fit (zero scrollbar & 100% immune to One UI Home
+ *   RemoteCollectionItems blanking after unfold or app swipe-away), upgrading to LazyColumn
+ *   with stable itemIds only when the watchlist overflows widget height.
  * - Self-refreshing automatically on screen unlock + every 3 minutes via WatchlistRefreshWorker
- * - Tap any row to jump straight to its live chart
+ * - Tap any row to jump straight to that exact asset's live chart
  */
-class OmaWatchlistWidget : GlanceAppWidget() {
+class OmaWatchlistWidget : GlanceAppWidget(errorUiLayout = R.layout.widget_watchlist_loading) {
 
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
@@ -75,6 +85,7 @@ class OmaWatchlistWidget : GlanceAppWidget() {
             val tickers = runCatching {
                 if (rawJson.isNullOrBlank()) defaultPlaceholderTickers()
                 else OmaJson.decodeFromString<List<TickerSnapshotDto>>(rawJson)
+                    .take(20)
                     .ifEmpty { defaultPlaceholderTickers() }
             }.getOrElse { defaultPlaceholderTickers() }
 
@@ -89,6 +100,12 @@ class OmaWatchlistWidget : GlanceAppWidget() {
     ) {
         val cardBg = Color(0xF00D0A13)
         val dividerCol = Color(0xFF211A2E)
+        val widgetSize = LocalSize.current
+        // Each row is ~54dp tall; prefer direct inline Column when all items fit (eliminates
+        // scrollbar overlap AND Samsung One UI Home LazyColumn blanking on Cover <-> Unfold).
+        // Capped at <= 8 rows so Glance's 10-child static Column template limit is never exceeded.
+        val fitsDirectly = tickers.size <= 8 &&
+            (tickers.size * 52f) <= (widgetSize.height.value + 16f).coerceAtLeast(110f)
 
         Column(
             modifier = GlanceModifier
@@ -96,36 +113,60 @@ class OmaWatchlistWidget : GlanceAppWidget() {
                 .background(cardBg)
                 .cornerRadius(20.dp),
         ) {
-            // Edge-to-edge LazyColumn so the native scrollbar hugs the outer right edge
-            // and NEVER overlaps right-aligned prices or % badges.
-            LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                itemsIndexed(tickers) { index, item ->
-                    Column(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(
-                                top = if (index == 0) 6.dp else 0.dp,
-                                bottom = if (index == tickers.lastIndex) 6.dp else 0.dp,
-                            ),
-                    ) {
-                        SleekTokenRow(context = context, item = item)
-                        if (index < tickers.lastIndex) {
-                            Box(
-                                modifier = GlanceModifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp),
-                            ) {
-                                Box(
-                                    modifier = GlanceModifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(dividerCol),
-                                ) {}
+            if (fitsDirectly) {
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxSize()
+                        .padding(vertical = 6.dp),
+                ) {
+                    tickers.forEachIndexed { index, item ->
+                        Column(modifier = GlanceModifier.fillMaxWidth()) {
+                            SleekTokenRow(context = context, item = item)
+                            if (index < tickers.lastIndex) {
+                                RowDivider(dividerCol)
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Edge-to-edge LazyColumn with positive stable itemIds for overflowing watchlists
+                LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+                    itemsIndexed(
+                        items = tickers,
+                        itemId = { _, item -> item.marketKey.hashCode().toLong() and 0x7FFFFFFFL },
+                    ) { index, item ->
+                        Column(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .padding(
+                                    top = if (index == 0) 6.dp else 0.dp,
+                                    bottom = if (index == tickers.lastIndex) 6.dp else 0.dp,
+                                ),
+                        ) {
+                            SleekTokenRow(context = context, item = item)
+                            if (index < tickers.lastIndex) {
+                                RowDivider(dividerCol)
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun RowDivider(color: Color) {
+        Box(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(color),
+            ) {}
         }
     }
 
@@ -142,8 +183,9 @@ class OmaWatchlistWidget : GlanceAppWidget() {
         val deltaCol = if (isUp) upCol else dnCol
         val pillBg = if (isUp) upPillBg else dnPillBg
 
-        val officialBitmap = loadCachedOfficialLogoBitmap(context, item.marketKey)
-            ?: loadCachedOfficialLogoBitmap(context, item.symbol)
+        // Strictly downscaled <= 64x64px (~16 KB) bitmap prevents Binder TransactionTooLargeException
+        val officialBitmap = loadWidgetSafeLogoBitmap(context, item.marketKey, maxSizePx = 64)
+            ?: loadWidgetSafeLogoBitmap(context, item.symbol, maxSizePx = 64)
         val drawableRes = resolveAssetDrawable(item.marketKey)
             ?: resolveAssetDrawable(item.symbol)
 
@@ -153,6 +195,8 @@ class OmaWatchlistWidget : GlanceAppWidget() {
             .ifBlank { item.provider.replaceFirstChar { it.uppercase() } }
 
         val openChartIntent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("omacharts://widget/chart/${Uri.encode(item.marketKey)}")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(MainActivity.EXTRA_MARKET_KEY, item.marketKey)
             putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_CHART)
@@ -294,6 +338,18 @@ class OmaWatchlistWidgetReceiver : GlanceAppWidgetReceiver() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
+        WatchlistRefreshWorker.scheduleAutoRefresh(context)
+        WatchlistRefreshWorker.triggerImmediate(context)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        // Re-push cleanly on Galaxy Z Fold Cover <-> Unfolded display geometry transitions
         WatchlistRefreshWorker.scheduleAutoRefresh(context)
         WatchlistRefreshWorker.triggerImmediate(context)
     }

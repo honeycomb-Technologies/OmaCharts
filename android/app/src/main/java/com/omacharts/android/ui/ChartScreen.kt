@@ -131,9 +131,21 @@ fun ChartScreen(
     var loading by remember { mutableStateOf(true) }
     var loadingHistory by remember { mutableStateOf(false) }
 
-    var candleStyle by remember { mutableStateOf(CandleStyleMode.CANDLES) }
-    var priceSource by remember { mutableStateOf(StrikePriceSource.MARK) }
-    var magnetMode by remember { mutableStateOf(MagnetMode.WEAK) }
+    var candleStyle by remember {
+        val saved = prefs.getString("candle_style", null)
+        mutableStateOf(CandleStyleMode.entries.firstOrNull { it.name == saved } ?: CandleStyleMode.CANDLES)
+    }
+    var priceSource by remember {
+        val saved = prefs.getString("price_source", null)
+        mutableStateOf(StrikePriceSource.entries.firstOrNull { it.name == saved } ?: StrikePriceSource.MARK)
+    }
+    var magnetMode by remember {
+        val saved = prefs.getString("magnet_mode", null)
+        mutableStateOf(MagnetMode.entries.firstOrNull { it.name == saved } ?: MagnetMode.WEAK)
+    }
+    LaunchedEffect(candleStyle) { prefs.edit().putString("candle_style", candleStyle.name).apply() }
+    LaunchedEffect(priceSource) { prefs.edit().putString("price_source", priceSource.name).apply() }
+    LaunchedEffect(magnetMode) { prefs.edit().putString("magnet_mode", magnetMode.name).apply() }
 
     var pinnedTimeframes by remember {
         val raw = prefs.getString("pinned_tfs", null)

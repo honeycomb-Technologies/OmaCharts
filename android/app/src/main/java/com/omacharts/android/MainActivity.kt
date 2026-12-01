@@ -60,8 +60,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("omacharts_prefs", Context.MODE_PRIVATE)
-        themePreset = OmaThemePreset.fromKey(prefs.getString("theme_preset", null))
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        themePreset = OmaThemePreset.fromKey(prefs.getString(KEY_THEME_PRESET, null))
+        prefs.getString(KEY_ACTIVE_MARKET, null)?.takeIf { it.isNotBlank() }?.let {
+            activeMarketKey = it
+        }
+        prefs.getString(KEY_ACTIVE_TIMEFRAME, null)?.takeIf { it.isNotBlank() }?.let {
+            activeTimeframe = it
+        }
+        selectedTab = prefs.getInt(KEY_SELECTED_TAB, TAB_CHART).coerceIn(TAB_WATCHLIST, TAB_MENU)
         handleIncomingIntent(intent)
 
         setContent {
@@ -80,7 +87,25 @@ class MainActivity : ComponentActivity() {
             fun cycleTheme() {
                 val next = themePreset.next()
                 themePreset = next
-                prefs.edit().putString("theme_preset", next.key).apply()
+                prefs.edit().putString(KEY_THEME_PRESET, next.key).apply()
+            }
+
+            fun selectMarket(key: String) {
+                if (key.isBlank()) return
+                activeMarketKey = key
+                prefs.edit().putString(KEY_ACTIVE_MARKET, key).apply()
+            }
+
+            fun selectTimeframe(tf: String) {
+                if (tf.isBlank()) return
+                activeTimeframe = tf
+                prefs.edit().putString(KEY_ACTIVE_TIMEFRAME, tf).apply()
+            }
+
+            fun selectTab(tab: Int) {
+                val clamped = tab.coerceIn(TAB_WATCHLIST, TAB_MENU)
+                selectedTab = clamped
+                prefs.edit().putInt(KEY_SELECTED_TAB, clamped).apply()
             }
 
             Scaffold(
@@ -89,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     SleekBottomTabBar(
                         selectedTab = selectedTab,
                         palette = palette,
-                        onSelect = { selectedTab = it },
+                        onSelect = { selectTab(it) },
                     )
                 },
             ) { innerPadding ->
@@ -102,16 +127,16 @@ class MainActivity : ComponentActivity() {
                         TAB_WATCHLIST -> WatchlistScreen(
                             palette = palette,
                             onOpenChart = { key ->
-                                activeMarketKey = key
-                                selectedTab = TAB_CHART
+                                selectMarket(key)
+                                selectTab(TAB_CHART)
                             },
                         )
                         TAB_CHART -> ChartScreen(
                             marketKey = activeMarketKey,
                             timeframe = activeTimeframe,
                             palette = palette,
-                            onTimeframeChange = { activeTimeframe = it },
-                            onOpenSymbolPicker = { selectedTab = TAB_WATCHLIST },
+                            onTimeframeChange = { selectTimeframe(it) },
+                            onOpenSymbolPicker = { selectTab(TAB_WATCHLIST) },
                             onCycleTheme = { cycleTheme() },
                         )
                         TAB_MENU -> MenuScreen(
@@ -119,8 +144,8 @@ class MainActivity : ComponentActivity() {
                             incomingPairUri = incomingPairUri,
                             onCycleTheme = { cycleTheme() },
                             onOpenMarket = { key ->
-                                activeMarketKey = key
-                                selectedTab = TAB_CHART
+                                selectMarket(key)
+                                selectTab(TAB_CHART)
                             },
                             onConsumeIncomingPair = { incomingPairUri = null },
                         )
@@ -143,6 +168,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val dataUri = intent.data?.toString()
         if (!dataUri.isNullOrBlank() && dataUri.startsWith("omacharts://pair")) {
             incomingPairUri = dataUri
@@ -150,14 +176,24 @@ class MainActivity : ComponentActivity() {
             return
         }
         intent.getStringExtra(EXTRA_MARKET_KEY)?.let { key ->
-            if (key.isNotBlank()) activeMarketKey = key
+            if (key.isNotBlank()) {
+                activeMarketKey = key
+                prefs.edit().putString(KEY_ACTIVE_MARKET, key).apply()
+            }
         }
         if (intent.hasExtra(EXTRA_OPEN_TAB)) {
-            selectedTab = intent.getIntExtra(EXTRA_OPEN_TAB, TAB_CHART)
+            val tab = intent.getIntExtra(EXTRA_OPEN_TAB, TAB_CHART).coerceIn(TAB_WATCHLIST, TAB_MENU)
+            selectedTab = tab
+            prefs.edit().putInt(KEY_SELECTED_TAB, tab).apply()
         }
     }
 
     companion object {
+        private const val PREFS_NAME = "omacharts_prefs"
+        private const val KEY_THEME_PRESET = "theme_preset"
+        private const val KEY_ACTIVE_MARKET = "active_market_key"
+        private const val KEY_ACTIVE_TIMEFRAME = "active_timeframe"
+        private const val KEY_SELECTED_TAB = "selected_tab"
         const val EXTRA_MARKET_KEY = "extra_market_key"
         const val EXTRA_OPEN_TAB = "extra_open_tab"
         const val TAB_WATCHLIST = 0

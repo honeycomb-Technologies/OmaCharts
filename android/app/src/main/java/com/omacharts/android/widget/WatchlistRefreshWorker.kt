@@ -50,8 +50,10 @@ class WatchlistRefreshWorker(
                     state[OmaWatchlistWidget.UPDATED_AT_KEY] = nowSec
                 }
             }
-            OmaWatchlistWidget().updateAll(appContext)
         }
+        // Always push a fresh widget frame (uses live prices if fetched, or cached SharedPreferences
+        // snapshot if offline — prevents blank/loading screen after Z Fold Cover <-> Unfold switches).
+        runCatching { OmaWatchlistWidget().updateAll(appContext) }
         // Also evaluate armed Price & Drawing alarms in the background and fire native Android notifications
         val firedAlarms = OmaCoreBridge.runBackgroundAlertPoll(appContext)
         if (firedAlarms.isNotEmpty()) {

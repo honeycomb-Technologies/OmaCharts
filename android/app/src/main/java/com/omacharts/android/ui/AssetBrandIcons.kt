@@ -35,6 +35,27 @@ import com.omacharts.android.nativebridge.OmaCoreBridge
 import java.io.File
 
 private val bitmapMemCache = LruCache<String, Bitmap>(128)
+private val widgetBitmapMemCache = LruCache<String, Bitmap>(64)
+
+private fun decodeBoundedBitmap(path: String, maxSizePx: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxSizePx && bounds.outHeight / (sample * 2) >= maxSizePx) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val decoded = runCatching { BitmapFactory.decodeFile(path, opts) }.getOrNull() ?: return null
+    if (decoded.width <= maxSizePx && decoded.height <= maxSizePx) return decoded
+    val scale = maxSizePx.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+    val w = (decoded.width * scale).toInt().coerceAtLeast(1)
+    val h = (decoded.height * scale).toInt().coerceAtLeast(1)
+    val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
+    if (scaled !== decoded) decoded.recycle()
+    return scaled
+}
 
 /** Exact mirror of `omacharts_core::logos::logo_slug` for 1:1 on-disk cache lookup. */
 fun assetLogoSlug(symbolOrKey: String): String {
@@ -62,14 +83,28 @@ fun assetLogoSlug(symbolOrKey: String): String {
     return clean.ifEmpty { "asset" }
 }
 
-/** Loads the official downloaded PNG/JPEG/WebP brand logo from disk cache (used in Compose & Glance Widget). */
+/** Loads the official downloaded PNG/JPEG/WebP brand logo from disk cache (bounded to 160px for in-app Compose). */
 fun loadCachedOfficialLogoBitmap(context: Context, symbolOrKey: String): Bitmap? {
     val slug = assetLogoSlug(symbolOrKey)
     bitmapMemCache.get(slug)?.let { return it }
     val file = File(OmaCoreBridge.logoDir(context), "$slug.png")
     if (!file.isFile || file.length() < 64L) return null
-    val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+    val bmp = decodeBoundedBitmap(file.absolutePath, 160) ?: return null
     bitmapMemCache.put(slug, bmp)
+    return bmp
+}
+
+/**
+ * Loads a Binder-IPC-safe downscaled (64×64px, ~16 KB max) brand logo for Android RemoteViews / Glance Widgets.
+ * Prevents TransactionTooLargeException and Samsung One UI RemoteViews bitmap-limit blanking on fold/unfold.
+ */
+fun loadWidgetSafeLogoBitmap(context: Context, symbolOrKey: String, maxSizePx: Int = 64): Bitmap? {
+    val slug = assetLogoSlug(symbolOrKey)
+    widgetBitmapMemCache.get(slug)?.let { return it }
+    val file = File(OmaCoreBridge.logoDir(context), "$slug.png")
+    if (!file.isFile || file.length() < 64L) return null
+    val bmp = decodeBoundedBitmap(file.absolutePath, maxSizePx) ?: return null
+    widgetBitmapMemCache.put(slug, bmp)
     return bmp
 }
 

@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.omacharts.android.widget.WatchlistRefreshWorker
 
 class OmaChartsApplication : Application() {
@@ -21,7 +22,12 @@ class OmaChartsApplication : Application() {
         WatchlistRefreshWorker.scheduleAutoRefresh(this)
         WatchlistRefreshWorker.triggerImmediate(this)
         runCatching {
-            registerReceiver(unlockReceiver, IntentFilter(Intent.ACTION_USER_PRESENT))
+            ContextCompat.registerReceiver(
+                this,
+                unlockReceiver,
+                IntentFilter(Intent.ACTION_USER_PRESENT),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
         }
     }
 }
