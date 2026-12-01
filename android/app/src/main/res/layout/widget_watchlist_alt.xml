@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Distinct layout resource ID toggled on fold/unfold/unlock so AppWidgetHostView
+     tears down Samsung One UI's stale cross-display ListView instead of calling reapply(). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_widget_card"
+    android:clipChildren="true"
+    android:clipToPadding="true">
+
+    <ListView
+        android:id="@+id/widget_list"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:cacheColorHint="#0D0A13"
+        android:clipToPadding="false"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:listSelector="@android:color/transparent"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:scrollbars="none" />
+</FrameLayout>

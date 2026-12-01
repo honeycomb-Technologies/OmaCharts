@@ -156,7 +156,9 @@ class WatchlistRefreshWorker(
  */
 class WatchlistAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        OmaWatchlistWidget.pushAll(context)
+        val action = intent?.action
+        val fresh = action == Intent.ACTION_MY_PACKAGE_REPLACED || action == Intent.ACTION_BOOT_COMPLETED
+        OmaWatchlistWidget.pushAll(context, forceFreshLayout = fresh)
         WatchlistRefreshWorker.scheduleAutoRefresh(context)
         WatchlistRefreshWorker.triggerImmediate(context, force = true)
     }

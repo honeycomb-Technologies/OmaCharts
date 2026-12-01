@@ -38,8 +38,22 @@ object OmaWatchlistWidget {
 
     const val MAX_WIDGET_ROWS = 20
     private const val TEMPLATE_REQUEST_CODE = 4209
+    private const val KEY_USE_ALT_LAYOUT = "widget_use_alt_layout"
     private const val COLOR_UP = 0xFF26A69A.toInt()
     private const val COLOR_DOWN = 0xFFEF5350.toInt()
+
+    private fun resolveRootLayoutRes(context: Context, forceFreshLayout: Boolean): Int {
+        val prefs = context.getSharedPreferences(WatchlistRefreshWorker.PREFS_NAME, Context.MODE_PRIVATE)
+        val curAlt = prefs.getBoolean(KEY_USE_ALT_LAYOUT, false)
+        val nextAlt = if (forceFreshLayout) {
+            val flipped = !curAlt
+            prefs.edit().putBoolean(KEY_USE_ALT_LAYOUT, flipped).apply()
+            flipped
+        } else {
+            curAlt
+        }
+        return if (nextAlt) R.layout.widget_watchlist_alt else R.layout.widget_watchlist
+    }
 
     fun resolveCachedTickers(context: Context): List<TickerSnapshotDto> {
         val rawJson = context.getSharedPreferences(
@@ -96,7 +110,7 @@ object OmaWatchlistWidget {
         )
         rowRv.setViewVisibility(
             R.id.row_divider,
-            if (showDivider) View.VISIBLE else View.GONE,
+            if (showDivider) View.VISIBLE else View.INVISIBLE,
         )
 
         val fillInIntent = Intent().apply {
@@ -113,9 +127,11 @@ object OmaWatchlistWidget {
         context: Context,
         tickers: List<TickerSnapshotDto>,
         appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+        forceFreshLayout: Boolean = false,
     ): RemoteViews {
         val rows = tickers.take(MAX_WIDGET_ROWS).ifEmpty { defaultPlaceholderTickers() }
-        val root = RemoteViews(context.packageName, R.layout.widget_watchlist)
+        val rootLayoutRes = resolveRootLayoutRes(context, forceFreshLayout)
+        val root = RemoteViews(context.packageName, rootLayoutRes)
 
         // Explicit PendingIntent template required for Android 14+ FLAG_MUTABLE fill-in merges
         val templateIntent = Intent(context, MainActivity::class.java).apply {
@@ -136,17 +152,14 @@ object OmaWatchlistWidget {
         root.setPendingIntentTemplate(R.id.widget_list, templatePi)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // setHasStableIds(false) prevents AbsListView from re-attaching stale cross-display
+            // scrap views without re-measuring after Cover <-> Unfolded transitions.
             val builder = RemoteViews.RemoteCollectionItems.Builder()
-                .setHasStableIds(true)
+                .setHasStableIds(false)
                 .setViewTypeCount(1)
-            val usedIds = HashSet<Long>(rows.size)
             rows.forEachIndexed { index, item ->
-                var itemId = (item.marketKey.hashCode().toLong() and 0x7FFFFFFFL)
-                while (!usedIds.add(itemId)) {
-                    itemId = (itemId + 1L) and 0x7FFFFFFFL
-                }
                 builder.addItem(
-                    itemId,
+                    index.toLong(),
                     buildRowRemoteViews(context, item, showDivider = index < rows.lastIndex),
                 )
             }
@@ -169,17 +182,18 @@ object OmaWatchlistWidget {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
         tickersOverride: List<TickerSnapshotDto>? = null,
+        forceFreshLayout: Boolean = false,
     ) {
         if (appWidgetIds.isEmpty()) return
         val tickers = tickersOverride?.takeIf { it.isNotEmpty() } ?: resolveCachedTickers(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val rv = buildRemoteViews(context, tickers)
+            val rv = buildRemoteViews(context, tickers, forceFreshLayout = forceFreshLayout)
             appWidgetIds.forEach { widgetId ->
                 runCatching { appWidgetManager.updateAppWidget(widgetId, rv) }
             }
         } else {
             appWidgetIds.forEach { widgetId ->
-                val rv = buildRemoteViews(context, tickers, appWidgetId = widgetId)
+                val rv = buildRemoteViews(context, tickers, appWidgetId = widgetId, forceFreshLayout = forceFreshLayout)
                 runCatching {
                     appWidgetManager.updateAppWidget(widgetId, rv)
                     @Suppress("DEPRECATION")
@@ -193,11 +207,12 @@ object OmaWatchlistWidget {
     fun pushAll(
         context: Context,
         tickersOverride: List<TickerSnapshotDto>? = null,
+        forceFreshLayout: Boolean = false,
     ) {
         val manager = AppWidgetManager.getInstance(context) ?: return
         val component = ComponentName(context, OmaWatchlistWidgetReceiver::class.java)
         val ids = runCatching { manager.getAppWidgetIds(component) }.getOrNull() ?: return
-        pushWidgetIds(context, manager, ids, tickersOverride)
+        pushWidgetIds(context, manager, ids, tickersOverride, forceFreshLayout = forceFreshLayout)
     }
 
     fun defaultPlaceholderTickers(): List<TickerSnapshotDto> = listOf(
@@ -257,7 +272,7 @@ class OmaWatchlistWidgetReceiver : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        OmaWatchlistWidget.pushAll(context)
+        OmaWatchlistWidget.pushAll(context, forceFreshLayout = true)
         WatchlistRefreshWorker.scheduleAutoRefresh(context)
         WatchlistRefreshWorker.triggerImmediate(context, force = true)
     }
@@ -280,8 +295,13 @@ class OmaWatchlistWidgetReceiver : AppWidgetProvider() {
         newOptions: Bundle,
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        // Synchronous immediate redraw on Galaxy Z Fold Cover <-> Unfolded display transitions
-        OmaWatchlistWidget.pushWidgetIds(context, appWidgetManager, intArrayOf(appWidgetId))
+        // Force fresh ListView inflation on Galaxy Z Fold Cover <-> Unfolded display transitions
+        OmaWatchlistWidget.pushWidgetIds(
+            context,
+            appWidgetManager,
+            intArrayOf(appWidgetId),
+            forceFreshLayout = true,
+        )
         WatchlistRefreshWorker.scheduleAutoRefresh(context)
         WatchlistRefreshWorker.triggerImmediate(context)
     }
@@ -290,7 +310,7 @@ class OmaWatchlistWidgetReceiver : AppWidgetProvider() {
         super.onRestored(context, oldWidgetIds, newWidgetIds)
         if (newWidgetIds != null && newWidgetIds.isNotEmpty()) {
             val manager = AppWidgetManager.getInstance(context)
-            OmaWatchlistWidget.pushWidgetIds(context, manager, newWidgetIds)
+            OmaWatchlistWidget.pushWidgetIds(context, manager, newWidgetIds, forceFreshLayout = true)
         }
         WatchlistRefreshWorker.scheduleAutoRefresh(context)
         WatchlistRefreshWorker.triggerImmediate(context, force = true)
