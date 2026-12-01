@@ -215,13 +215,13 @@ fun AlarmsSheet(
                     imageVector = Icons.Outlined.NotificationsActive,
                     contentDescription = null,
                     tint = palette.accent,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(23.dp),
                 )
                 Text(
                     text = "Alarms · $sym ($timeframe)",
                     color = palette.text,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
+                    fontSize = 17.sp,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -734,7 +734,7 @@ fun AlarmsListSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(statusCol))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -744,43 +744,55 @@ fun AlarmsListSection(
                                 color = palette.text,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.5.sp,
+                                fontSize = 13.5.sp,
                             )
                             Text(
                                 text = statusLabel,
                                 color = statusCol,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp,
+                                fontSize = 11.sp,
                             )
                             Text(
                                 text = alertFrequencyLabel(a.frequency),
                                 color = palette.textMuted,
-                                fontSize = 10.sp,
+                                fontSize = 11.5.sp,
                             )
                         }
                         Text(
                             text = if (a.name.isNotBlank()) "${a.name} — $summary" else summary,
                             color = palette.textMuted,
-                            fontSize = 11.5.sp,
+                            fontSize = 13.sp,
                         )
                     }
-                    Icon(
-                        imageVector = if (a.isArmed()) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        contentDescription = if (a.isArmed()) "Pause" else "Resume",
-                        tint = if (a.isArmed()) palette.textMuted else palette.up,
+                    Box(
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(7.dp))
                             .clickable { onTogglePause(a) },
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Delete",
-                        tint = palette.down,
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (a.isArmed()) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            contentDescription = if (a.isArmed()) "Pause" else "Resume",
+                            tint = if (a.isArmed()) palette.textMuted else palette.up,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Box(
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(7.dp))
                             .clickable { onDeleteAlert(a) },
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete",
+                            tint = palette.down,
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
                 }
             }
         }
@@ -888,18 +900,24 @@ fun AlarmsHubScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                contentDescription = "Back",
-                tint = palette.text,
+            Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onBack),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Back",
+                    tint = palette.text,
+                    modifier = Modifier.size(25.dp),
+                )
+            }
             Text(
                 text = "Alarms",
                 color = palette.text,
-                fontSize = 17.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )

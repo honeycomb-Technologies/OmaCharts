@@ -95,7 +95,7 @@ enum class DrawingToolGroup(val label: String, val tools: List<MobileDrawingTool
 fun DrawingToolVectorIcon(
     tool: MobileDrawingTool,
     tint: Color,
-    modifier: Modifier = Modifier.size(19.dp),
+    modifier: Modifier = Modifier.size(24.dp),
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
@@ -185,7 +185,7 @@ fun DrawingToolVectorIcon(
 fun MagnetVectorIcon(
     mode: MagnetMode,
     tint: Color,
-    modifier: Modifier = Modifier.size(18.dp),
+    modifier: Modifier = Modifier.size(23.dp),
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
@@ -241,7 +241,7 @@ fun AdaptiveGroupedDrawingRail(
 
     Column(
         modifier = Modifier
-            .width(44.dp)
+            .width(52.dp)
             .fillMaxHeight()
             .background(palette.surface)
             .padding(vertical = 8.dp),
@@ -254,8 +254,8 @@ fun AdaptiveGroupedDrawingRail(
             val isFlyoutOpen = openFlyoutGroup == group
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(if (isGroupActive || isFlyoutOpen) palette.accentSoft else Color.Transparent)
                     .clickable {
                         if (group.hasFlyout && isGroupActive) {
@@ -270,15 +270,15 @@ fun AdaptiveGroupedDrawingRail(
                 DrawingToolVectorIcon(
                     tool = shownTool,
                     tint = if (isGroupActive || isFlyoutOpen) palette.accent else palette.textMuted,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(24.dp),
                 )
                 if (group.hasFlyout) {
                     // Subtle TradingView corner triangle indicating expandable tool group
                     Canvas(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(3.dp)
-                            .size(5.dp),
+                            .padding(4.dp)
+                            .size(6.5.dp),
                     ) {
                         val tri = Path().apply {
                             moveTo(size.width, 0f)
@@ -301,8 +301,8 @@ fun AdaptiveGroupedDrawingRail(
         // Magnet snap toggle (clean vector horseshoe)
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(44.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .background(if (magnetMode != MagnetMode.OFF) palette.accentSoft else Color.Transparent)
                 .clickable(onClick = onCycleMagnet),
             contentAlignment = Alignment.Center,
@@ -316,8 +316,8 @@ fun AdaptiveGroupedDrawingRail(
         // Undo
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(44.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .clickable(enabled = canUndo, onClick = onUndo),
             contentAlignment = Alignment.Center,
         ) {
@@ -325,7 +325,7 @@ fun AdaptiveGroupedDrawingRail(
                 imageVector = Icons.AutoMirrored.Outlined.Undo,
                 contentDescription = "Undo",
                 tint = if (canUndo) palette.text else palette.textMuted.copy(alpha = 0.3f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(23.dp),
             )
         }
 
@@ -333,8 +333,8 @@ fun AdaptiveGroupedDrawingRail(
         if (drawingCount > 0) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .clickable(onClick = onClearAll),
                 contentAlignment = Alignment.Center,
             ) {
@@ -342,7 +342,7 @@ fun AdaptiveGroupedDrawingRail(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = "Clear drawings",
                     tint = palette.textMuted,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(23.dp),
                 )
             }
         }
@@ -360,19 +360,19 @@ fun DrawingToolFlyoutMenu(
 ) {
     Column(
         modifier = modifier
-            .width(184.dp)
+            .width(216.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(palette.surface)
             .border(0.5.dp, palette.border, RoundedCornerShape(8.dp))
-            .padding(vertical = 4.dp),
+            .padding(vertical = 5.dp),
     ) {
         Text(
             text = group.label.uppercase(),
             color = palette.textMuted,
-            fontSize = 9.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             letterSpacing = 0.6.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
         group.tools.forEach { tool ->
             val cur = tool == activeTool
@@ -381,19 +381,19 @@ fun DrawingToolFlyoutMenu(
                     .fillMaxWidth()
                     .background(if (cur) palette.accentSoft else Color.Transparent)
                     .clickable { onSelect(tool) }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 DrawingToolVectorIcon(
                     tool = tool,
                     tint = if (cur) palette.accent else palette.textMuted,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(22.dp),
                 )
                 Text(
                     text = tool.label,
                     color = if (cur) palette.accent else palette.text,
-                    fontSize = 12.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = if (cur) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
@@ -424,16 +424,16 @@ fun CompactDrawingStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MobileDrawingTool.entries.forEach { tool ->
                 val cur = activeTool == tool
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .background(if (cur) palette.accentSoft else Color.Transparent)
                         .clickable { onSelectTool(tool) },
                     contentAlignment = Alignment.Center,
@@ -441,14 +441,14 @@ fun CompactDrawingStrip(
                     DrawingToolVectorIcon(
                         tool = tool,
                         tint = if (cur) palette.accent else palette.textMuted,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(if (magnetMode != MagnetMode.OFF) palette.accentSoft else Color.Transparent)
                     .clickable(onClick = onCycleMagnet),
                 contentAlignment = Alignment.Center,
@@ -458,23 +458,23 @@ fun CompactDrawingStrip(
             if (canUndo) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .clickable(onClick = onUndo),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", tint = palette.text, modifier = Modifier.size(17.dp))
+                    Icon(Icons.AutoMirrored.Outlined.Undo, "Undo", tint = palette.text, modifier = Modifier.size(22.dp))
                 }
             }
             if (drawingCount > 0) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .clickable(onClick = onClearAll),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Outlined.DeleteOutline, "Clear", tint = palette.down, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Outlined.DeleteOutline, "Clear", tint = palette.down, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -482,8 +482,8 @@ fun CompactDrawingStrip(
             Text(
                 text = statusHint,
                 color = palette.accent,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
     }
@@ -569,18 +569,18 @@ fun FloatingDrawingEditBar(
 
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(palette.surface.copy(alpha = 0.96f))
-                .border(0.75.dp, palette.border, RoundedCornerShape(8.dp))
-                .padding(horizontal = 9.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Single compact Color Wheel trigger dot
             Box(
                 modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(if (openPopover == EditBarPopover.COLOR_WHEEL) palette.accentSoft else Color.Transparent)
                     .clickable {
                         openPopover = if (openPopover == EditBarPopover.COLOR_WHEEL) {
@@ -593,7 +593,7 @@ fun FloatingDrawingEditBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
                         .background(Color(parseHexColor(drawing.color)))
                         .border(
@@ -609,15 +609,15 @@ fun FloatingDrawingEditBar(
                 text = "${drawing.lineWidth.toInt().coerceAtLeast(1)}px",
                 color = if (openPopover == EditBarPopover.WIDTH) palette.accent else palette.text,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (openPopover == EditBarPopover.WIDTH) palette.accentSoft else Color.Transparent)
                     .clickable {
                         openPopover = if (openPopover == EditBarPopover.WIDTH) EditBarPopover.NONE else EditBarPopover.WIDTH
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
             )
 
             // Compact Line Style trigger
@@ -629,78 +629,97 @@ fun FloatingDrawingEditBar(
                 },
                 color = if (openPopover == EditBarPopover.STYLE || drawing.lineStyle != "solid") palette.accent else palette.textMuted,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(if (openPopover == EditBarPopover.STYLE) palette.accentSoft else Color.Transparent)
                     .clickable {
                         openPopover = if (openPopover == EditBarPopover.STYLE) EditBarPopover.NONE else EditBarPopover.STYLE
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
             )
 
             if (canAlarm) {
-                Box(Modifier.width(1.dp).height(16.dp).background(palette.border))
+                Box(Modifier.width(1.dp).height(20.dp).background(palette.border))
                 val amber = Color(0xFFF59E0B)
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .background(if (armedAlertCount > 0) amber.copy(alpha = 0.16f) else Color.Transparent)
                         .clickable {
                             openPopover = EditBarPopover.NONE
                             onSetAlarm()
                         }
-                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                        .padding(horizontal = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AddAlert,
                         contentDescription = "Set Alarm on Drawing",
                         tint = if (armedAlertCount > 0) amber else palette.textMuted,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                     if (armedAlertCount > 0) {
                         Text(
                             text = armedAlertCount.toString(),
                             color = amber,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
             }
 
-            Box(Modifier.width(1.dp).height(16.dp).background(palette.border))
+            Box(Modifier.width(1.dp).height(20.dp).background(palette.border))
 
-            Icon(
-                imageVector = if (drawing.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
-                contentDescription = "Lock",
-                tint = if (drawing.locked) palette.accent else palette.textMuted,
+            Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable { onUpdate(drawing.copy(locked = !drawing.locked)) },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (drawing.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                    contentDescription = "Lock",
+                    tint = if (drawing.locked) palette.accent else palette.textMuted,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
 
-            Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = "Delete",
-                tint = palette.down,
+            Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onDelete),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Delete",
+                    tint = palette.down,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
 
-            Icon(
-                imageVector = Icons.Outlined.Close,
-                contentDescription = "Close",
-                tint = palette.textMuted,
+            Box(
                 modifier = Modifier
-                    .size(17.dp)
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onClose),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "Close",
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }
@@ -715,15 +734,15 @@ fun SmallPillChip(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(if (active) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 11.dp, vertical = 7.dp),
     ) {
         Text(
             text = label,
             color = if (active) palette.accent else palette.textMuted,
-            fontSize = 11.5.sp,
+            fontSize = 13.5.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )

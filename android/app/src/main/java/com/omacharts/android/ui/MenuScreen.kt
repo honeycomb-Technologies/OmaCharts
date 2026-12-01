@@ -132,13 +132,13 @@ fun MenuScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.surface)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Menu",
                 color = palette.text,
-                fontSize = 18.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
@@ -146,7 +146,7 @@ fun MenuScreen(
                 text = "OmaCharts",
                 color = palette.textMuted,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
             )
         }
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
@@ -294,10 +294,10 @@ private fun MenuSectionLabel(title: String, palette: OmaPalette) {
     Text(
         text = title,
         color = palette.textMuted,
-        fontSize = 10.5.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.8.sp,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
     )
 }
 
@@ -314,36 +314,36 @@ private fun MenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = title,
             tint = palette.textMuted,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(25.dp),
         )
         Spacer(Modifier.width(16.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = palette.text,
-                fontSize = 14.5.sp,
+                fontSize = 16.5.sp,
                 fontWeight = FontWeight.Medium,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = subtitle,
                 color = palette.textMuted,
-                fontSize = 12.sp,
+                fontSize = 13.5.sp,
             )
         }
         if (showChevron) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = palette.textMuted.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp),
+                tint = palette.textMuted.copy(alpha = 0.75f),
+                modifier = Modifier.size(22.dp),
             )
         }
     }

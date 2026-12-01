@@ -96,13 +96,13 @@ fun WatchlistScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.surface)
-                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Watchlist",
                 color = palette.text,
-                fontSize = 18.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
@@ -111,7 +111,7 @@ fun WatchlistScreen(
                     imageVector = Icons.Outlined.Refresh,
                     contentDescription = "Refresh",
                     tint = if (refreshing) palette.accent else palette.textMuted,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(25.dp),
                 )
             }
         }
@@ -121,45 +121,51 @@ fun WatchlistScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.surface)
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+                .clip(RoundedCornerShape(9.dp))
                 .background(palette.surfaceAlt)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = null,
                 tint = palette.textMuted,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(22.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (searchQuery.isEmpty()) {
                     Text(
                         text = "Search symbol (BTC, NIGHT, NVDA, SPY, Gold…)",
                         color = palette.textMuted,
-                        fontSize = 13.5.sp,
+                        fontSize = 15.sp,
                     )
                 }
                 BasicTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     singleLine = true,
-                    textStyle = TextStyle(color = palette.text, fontSize = 14.sp),
+                    textStyle = TextStyle(color = palette.text, fontSize = 15.5.sp),
                     cursorBrush = SolidColor(palette.accent),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (searchQuery.isNotEmpty()) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Clear",
-                    tint = palette.textMuted,
+                Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { searchQuery = "" },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Clear",
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
             }
         }
 
@@ -170,13 +176,13 @@ fun WatchlistScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "SYMBOLS (${searchResults.size})",
                     color = palette.textMuted,
-                    fontSize = 11.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.6.sp,
                 )
@@ -190,13 +196,13 @@ fun WatchlistScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenChart(m.marketKey) }
-                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AssetLogo(
                             symbolOrKey = m.marketKey,
                             badgeColorHex = m.badgeColor,
-                            size = 34.dp,
+                            size = 40.dp,
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -204,12 +210,12 @@ fun WatchlistScreen(
                                 text = m.symbol,
                                 color = palette.text,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.5.sp,
+                                fontSize = 16.5.sp,
                             )
                             Text(
                                 text = "${m.displayName.substringBefore("(").trim()} · ${m.provider.uppercase()}",
                                 color = palette.textMuted,
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                             )
                         }
                         IconButton(
@@ -227,7 +233,7 @@ fun WatchlistScreen(
                                 imageVector = if (pinned) Icons.Filled.Star else Icons.Outlined.StarOutline,
                                 contentDescription = "Pin to watchlist",
                                 tint = if (pinned) palette.accent else palette.textMuted,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                     }
@@ -239,20 +245,20 @@ fun WatchlistScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     text = "SYMBOL",
                     color = palette.textMuted,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.6.sp,
                 )
                 Text(
                     text = "LAST / 24H CHG",
                     color = palette.textMuted,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.6.sp,
                 )
@@ -267,13 +273,13 @@ fun WatchlistScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenChart(item.marketKey) }
-                            .padding(start = 16.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+                            .padding(start = 16.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AssetLogo(
                             symbolOrKey = item.marketKey,
                             badgeColorHex = item.badgeColor,
-                            size = 34.dp,
+                            size = 40.dp,
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -281,13 +287,13 @@ fun WatchlistScreen(
                                 text = item.symbol,
                                 color = palette.text,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.5.sp,
+                                fontSize = 16.5.sp,
                                 maxLines = 1,
                             )
                             Text(
                                 text = item.displayName.substringBefore("(").trim().ifBlank { item.provider.uppercase() },
                                 color = palette.textMuted,
-                                fontSize = 11.5.sp,
+                                fontSize = 13.sp,
                                 maxLines = 1,
                             )
                         }
@@ -297,9 +303,9 @@ fun WatchlistScreen(
                                 color = palette.text,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.5.sp,
+                                fontSize = 16.5.sp,
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(3.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -308,20 +314,20 @@ fun WatchlistScreen(
                                     text = formatSignedDelta(item.change24h, item.priceDecimals),
                                     color = palette.textMuted,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 13.sp,
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .clip(RoundedCornerShape(5.dp))
                                         .background(deltaCol.copy(alpha = 0.16f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
                                 ) {
                                     Text(
                                         text = formatSignedPct(item.changePct24h),
                                         color = deltaCol,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.5.sp,
                                     )
                                 }
                             }
@@ -341,7 +347,7 @@ fun WatchlistScreen(
                                 imageVector = Icons.Filled.Star,
                                 contentDescription = "Unpin",
                                 tint = palette.accent,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(23.dp),
                             )
                         }
                     }

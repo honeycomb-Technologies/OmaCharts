@@ -69,6 +69,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -109,8 +111,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val Y_AXIS_WIDTH = 70.dp
-private val X_AXIS_HEIGHT = 28.dp
+private val Y_AXIS_WIDTH = 80.dp
+private val X_AXIS_HEIGHT = 32.dp
 
 @Composable
 fun ChartScreen(
@@ -478,6 +480,23 @@ fun ChartScreen(
         )
     } else null
 
+    val plotHeightDp = with(density) { plotSize.height.toDp().value }
+    val plotWidthDp = with(density) { plotSize.width.toDp().value }
+    val priceTicks = if (projection != null) {
+        computePriceAxisTicks(
+            proj = projection,
+            plotHeightDp = plotHeightDp,
+            decimals = decimals,
+            tickSize = data?.tickSize ?: 0.0,
+        )
+    } else emptyList()
+    val timeTicks = if (projection != null) {
+        computeTimeAxisTicks(
+            proj = projection,
+            plotWidthDp = plotWidthDp,
+        )
+    } else emptyList()
+
     val latestCandles by rememberUpdatedState(activeCandles)
     val latestPlotSize by rememberUpdatedState(plotSize)
     val latestProjection by rememberUpdatedState(projection)
@@ -516,11 +535,11 @@ fun ChartScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // ==================== PRO TRADINGVIEW FLAT TOP BAR ====================
             if (isWideUnfolded) {
-                // SINGLE UNIFIED 44dp BAR ON UNFOLDED Z FOLD / TABLET (ZERO BOX-SOUP!)
+                // SINGLE UNIFIED 52dp BAR ON UNFOLDED Z FOLD / TABLET (ZERO BOX-SOUP!)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(52.dp)
                         .background(palette.surface)
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -530,15 +549,15 @@ fun ChartScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenSymbolPicker)
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AssetLogo(symbolOrKey = marketKey, size = 22.dp)
+                        AssetLogo(symbolOrKey = marketKey, size = 26.dp)
                         Text(
                             text = sym,
                             color = palette.text,
-                            fontSize = 13.5.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
@@ -546,7 +565,7 @@ fun ChartScreen(
                             imageVector = Icons.Outlined.KeyboardArrowDown,
                             contentDescription = "Change symbol",
                             tint = palette.textMuted,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
 
@@ -584,22 +603,22 @@ fun ChartScreen(
                             imageVector = Icons.Outlined.CandlestickChart,
                             contentDescription = candleStyle.label,
                             tint = if (candleStyle != CandleStyleMode.CANDLES) palette.accent else palette.textMuted,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     }
 
                     // Indicators (fx) borderless button
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .background(if (showIndicatorsSheet) palette.accentSoft else Color.Transparent)
                             .clickable {
                                 inspectIndicatorId = null
                                 showIndicatorsSheet = true
                             }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Text(
                             text = "fx",
@@ -607,12 +626,12 @@ fun ChartScreen(
                             fontFamily = FontFamily.Serif,
                             fontStyle = FontStyle.Italic,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            fontSize = 17.sp,
                         )
                         Text(
                             text = "Indicators",
                             color = if (showIndicatorsSheet) palette.accent else palette.textMuted,
-                            fontSize = 12.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -643,7 +662,7 @@ fun ChartScreen(
                             imageVector = Icons.Outlined.NotificationsNone,
                             contentDescription = "Alarms",
                             tint = if (showAlertsSheet || data?.alerts?.any { it.isArmed() } == true) palette.accent else palette.textMuted,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     }
 
@@ -653,7 +672,7 @@ fun ChartScreen(
                             imageVector = if (palette.isLight) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                             contentDescription = "Theme",
                             tint = palette.textMuted,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -662,34 +681,36 @@ fun ChartScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(56.dp)
                         .background(palette.surface)
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         modifier = Modifier
+                            .weight(1f)
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(onClick = onOpenSymbolPicker)
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AssetLogo(symbolOrKey = marketKey, size = 22.dp)
-                        Column {
+                        AssetLogo(symbolOrKey = marketKey, size = 28.dp)
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = sym,
                                     color = palette.text,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Icon(
                                     imageVector = Icons.Outlined.KeyboardArrowDown,
                                     contentDescription = null,
                                     tint = palette.textMuted,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                             if (lastBar != null) {
@@ -699,20 +720,20 @@ fun ChartScreen(
                                     text = "${formatPrice(lastBar.close, decimals)}  ${formatSignedPct(pct)}",
                                     color = if (up) palette.up else palette.down,
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
 
-                    Spacer(Modifier.weight(1f))
-
                     // Flat icon-only action strip (zero box borders, zero emojis!)
                     ToolbarIconButton(
                         active = showIndicatorsSheet,
                         palette = palette,
+                        sizeDp = 40.dp,
                         onClick = {
                             inspectIndicatorId = null
                             showIndicatorsSheet = true
@@ -724,13 +745,14 @@ fun ChartScreen(
                             fontFamily = FontFamily.Serif,
                             fontStyle = FontStyle.Italic,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                            fontSize = 18.sp,
                         )
                     }
 
                     ToolbarIconButton(
                         active = showCompactDrawStrip || activeTool != MobileDrawingTool.CURSOR,
                         palette = palette,
+                        sizeDp = 40.dp,
                         onClick = {
                             showCompactDrawStrip = !showCompactDrawStrip
                             if (!showCompactDrawStrip) {
@@ -745,13 +767,14 @@ fun ChartScreen(
                             imageVector = Icons.Outlined.Edit,
                             contentDescription = "Draw",
                             tint = if (showCompactDrawStrip || activeTool != MobileDrawingTool.CURSOR) palette.accent else palette.textMuted,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     }
 
                     ToolbarIconButton(
                         active = showAlertsSheet || data?.alerts?.any { it.isArmed() } == true,
                         palette = palette,
+                        sizeDp = 40.dp,
                         onClick = {
                             alarmSeed = AlarmSheetSeed(
                                 openTab = if (data?.alerts?.any { it.isArmed() } == true) 1 else 0,
@@ -763,16 +786,16 @@ fun ChartScreen(
                             imageVector = Icons.Outlined.NotificationsNone,
                             contentDescription = "Alarms",
                             tint = if (showAlertsSheet || data?.alerts?.any { it.isArmed() } == true) palette.accent else palette.textMuted,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(23.dp),
                         )
                     }
 
-                    ToolbarIconButton(false, palette, onCycleTheme) {
+                    ToolbarIconButton(false, palette, sizeDp = 40.dp, onClick = onCycleTheme) {
                         Icon(
                             imageVector = if (palette.isLight) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                             contentDescription = "Theme",
                             tint = palette.textMuted,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -782,7 +805,7 @@ fun ChartScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(32.dp)
+                        .height(40.dp)
                         .background(palette.surface)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 6.dp),
@@ -1309,6 +1332,8 @@ fun ChartScreen(
                                                 bundle = data,
                                                 candles = activeCandles,
                                                 proj = projection,
+                                                priceTicks = priceTicks,
+                                                timeTicks = timeTicks,
                                                 vrvp = dynamicVrvp,
                                                 candleStyle = candleStyle,
                                                 palette = palette,
@@ -1327,26 +1352,30 @@ fun ChartScreen(
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
                                     ) {
                                         val inspected = crosshairIdx?.let { activeCandles.getOrNull(it) } ?: lastBar
                                         if (inspected != null) {
                                             val barUp = inspected.close >= inspected.open
                                             val valCol = if (barUp) palette.up else palette.down
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
                                                 if (crosshairIdx != null) {
                                                     Text(
                                                         text = formatBarTimestamp(inspected.time),
                                                         color = palette.text,
                                                         fontFamily = FontFamily.Monospace,
-                                                        fontSize = 9.5.sp,
+                                                        fontSize = 11.5.sp,
                                                         fontWeight = FontWeight.Medium,
                                                     )
                                                 } else if (isWideUnfolded) {
                                                     Text(
                                                         text = "$sym · $timeframe",
                                                         color = palette.text,
-                                                        fontSize = 10.5.sp,
+                                                        fontSize = 13.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                     )
                                                 }
@@ -1367,11 +1396,13 @@ fun ChartScreen(
                                             if (visEmas.isNotEmpty()) {
                                                 val idx = crosshairIdx ?: activeCandles.lastIndex
                                                 Row(
-                                                    modifier = Modifier.clickable {
-                                                        inspectIndicatorId = "ema"
-                                                        showIndicatorsSheet = true
-                                                    },
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    modifier = Modifier
+                                                        .clickable {
+                                                            inspectIndicatorId = "ema"
+                                                            showIndicatorsSheet = true
+                                                        }
+                                                        .padding(vertical = 2.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     visEmas.take(3).forEach { ema ->
@@ -1382,7 +1413,8 @@ fun ChartScreen(
                                                             text = "EMA${ema.period} ${v?.let { formatPrice(it, decimals) } ?: ""}",
                                                             color = c,
                                                             fontFamily = FontFamily.Monospace,
-                                                            fontSize = 9.5.sp,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = FontWeight.Medium,
                                                         )
                                                     }
                                                 }
@@ -1503,9 +1535,13 @@ fun ChartScreen(
                                         },
                                 ) {
                                     if (projection != null) {
-                                        val plotH = plotSize.height.toFloat()
-                                        val avoidMarkPx = with(density) { 26.dp.toPx() }
-                                        val avoidPocPx = with(density) { 18.dp.toPx() }
+                                        val tickRowH = with(density) { 18.dp.roundToPx() }
+                                        val tickHalfH = tickRowH / 2
+                                        val pocHalfH = with(density) { 11.dp.roundToPx() }
+                                        val crossHalfH = with(density) { 12.dp.roundToPx() }
+                                        val avoidMarkPx = with(density) { (if (cfg.showCountdown) 28.dp else 20.dp).toPx() }
+                                        val avoidPocPx = with(density) { 20.dp.toPx() }
+                                        val avoidCrossPx = with(density) { 21.dp.toPx() }
                                         val yLastCheck = lastBar?.let { projection.priceToY(it.close) }
                                         val yPocRaw = if (cfg.vrvp.enabled && cfg.vrvp.showPoc && dynamicVrvp != null) {
                                             projection.priceToY(dynamicVrvp.pocPrice)
@@ -1515,47 +1551,59 @@ fun ChartScreen(
                                             (yLastCheck == null || abs(yPocRaw - yLastCheck) >= avoidMarkPx)
                                         val yCrossCheck = crosshairPrice?.let { projection.priceToY(it) }
 
-                                        for (g in 1..5) {
-                                            val frac = g / 6.0
-                                            val yPx = (plotH * frac).toFloat()
+                                        for (tick in priceTicks) {
+                                            val yPx = tick.yPx
                                             val collidesLast = yLastCheck != null && abs(yPx - yLastCheck) < avoidMarkPx
                                             val collidesPoc = showPocTag && yPocRaw != null && abs(yPx - yPocRaw) < avoidPocPx
-                                            val collidesCross = yCrossCheck != null && abs(yPx - yCrossCheck) < avoidPocPx
+                                            val collidesCross = yCrossCheck != null && abs(yPx - yCrossCheck) < avoidCrossPx
                                             if (collidesLast || collidesPoc || collidesCross) continue
-                                            val pVal = projection.yToPrice(yPx)
-                                            Text(
-                                                text = formatPrice(pVal, decimals),
-                                                color = palette.textMuted,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 9.sp,
-                                                textAlign = TextAlign.End,
-                                                maxLines = 1,
+                                            Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .offset { IntOffset(0, (yPx.toInt() - 11).coerceIn(2, max(2, plotSize.height - 22))) }
-                                                    .padding(horizontal = 4.dp),
-                                            )
+                                                    .height(18.dp)
+                                                    .offset {
+                                                        IntOffset(
+                                                            0,
+                                                            (yPx.roundToInt() - tickHalfH).coerceIn(1, max(1, plotSize.height - tickRowH - 1)),
+                                                        )
+                                                    }
+                                                    .padding(horizontal = 5.dp),
+                                                contentAlignment = Alignment.CenterEnd,
+                                            ) {
+                                                Text(
+                                                    text = formatPrice(tick.price, decimals),
+                                                    color = if (tick.isMajor) palette.text.copy(alpha = 0.90f) else palette.textMuted,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (tick.isMajor) FontWeight.SemiBold else FontWeight.Normal,
+                                                    textAlign = TextAlign.End,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
                                         }
 
                                         if (showPocTag && yPocRaw != null && dynamicVrvp != null) {
-                                            val yPoc = yPocRaw.toInt()
-                                            if (yPoc in 8..(plotSize.height - 20)) {
+                                            val yPoc = yPocRaw.roundToInt()
+                                            if (yPoc in pocHalfH..(plotSize.height - pocHalfH)) {
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .offset { IntOffset(0, yPoc - 10) }
+                                                        .offset { IntOffset(0, yPoc - pocHalfH) }
                                                         .padding(horizontal = 2.dp)
                                                         .clip(RoundedCornerShape(3.dp))
                                                         .background(Color(0xFF991B1B))
-                                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                        .padding(horizontal = 4.dp, vertical = 2.dp),
                                                 ) {
                                                     Text(
                                                         text = formatPrice(dynamicVrvp.pocPrice, decimals),
                                                         color = Color.White,
                                                         fontFamily = FontFamily.Monospace,
-                                                        fontSize = 8.5.sp,
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
                                                         textAlign = TextAlign.End,
                                                         maxLines = 1,
+                                                        softWrap = false,
                                                         modifier = Modifier.fillMaxWidth(),
                                                     )
                                                 }
@@ -1564,25 +1612,26 @@ fun ChartScreen(
 
                                         val cp = crosshairPrice
                                         if (cp != null) {
-                                            val yCross = projection.priceToY(cp).toInt()
+                                            val yCross = projection.priceToY(cp).roundToInt()
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .offset { IntOffset(0, (yCross - 11).coerceIn(2, max(2, plotSize.height - 24))) }
+                                                    .offset { IntOffset(0, (yCross - crossHalfH).coerceIn(2, max(2, plotSize.height - crossHalfH * 2 - 2))) }
                                                     .padding(horizontal = 2.dp)
                                                     .clip(RoundedCornerShape(3.dp))
                                                     .background(palette.surfaceAlt)
-                                                    .border(0.5.dp, palette.accent, RoundedCornerShape(3.dp))
+                                                    .border(0.75.dp, palette.accent, RoundedCornerShape(3.dp))
                                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                                             ) {
                                                 Text(
                                                     text = formatPrice(cp, decimals),
                                                     color = palette.text,
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 8.5.sp,
+                                                    fontSize = 11.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     textAlign = TextAlign.End,
                                                     maxLines = 1,
+                                                    softWrap = false,
                                                     modifier = Modifier.fillMaxWidth(),
                                                 )
                                             }
@@ -1591,8 +1640,8 @@ fun ChartScreen(
                                         if (lastBar != null) {
                                             val up = lastBar.close >= lastBar.open
                                             val pillBg = if (up) palette.up else palette.down
-                                            val pillH = with(density) { (if (cfg.showCountdown) 28.dp else 17.dp).roundToPx() }
-                                            val yLast = projection.priceToY(lastBar.close).toInt()
+                                            val pillH = with(density) { (if (cfg.showCountdown) 34.dp else 21.dp).roundToPx() }
+                                            val yLast = projection.priceToY(lastBar.close).roundToInt()
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1609,20 +1658,22 @@ fun ChartScreen(
                                                     text = formatPrice(lastBar.close, decimals),
                                                     color = Color.White,
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 9.sp,
-                                                    lineHeight = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 13.5.sp,
                                                     maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                                 if (cfg.showCountdown) {
                                                     Text(
                                                         text = countdownText,
-                                                        color = Color.White.copy(alpha = 0.9f),
+                                                        color = Color.White.copy(alpha = 0.92f),
                                                         fontFamily = FontFamily.Monospace,
                                                         fontWeight = FontWeight.Medium,
-                                                        fontSize = 8.5.sp,
-                                                        lineHeight = 10.sp,
+                                                        fontSize = 10.5.sp,
+                                                        lineHeight = 12.5.sp,
                                                         maxLines = 1,
+                                                        softWrap = false,
                                                     )
                                                 }
                                             }
@@ -1800,39 +1851,51 @@ fun ChartScreen(
                                         },
                                 ) {
                                     if (projection != null) {
-                                        Row(
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            for (g in 1..4) {
-                                                val x = projection.plotW * (g / 5f)
-                                                val ts = projection.xToTime(x)
+                                        val lblW = with(density) { 62.dp.roundToPx() }
+                                        val halfLblW = lblW / 2
+                                        for (tick in timeTicks) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(62.dp)
+                                                    .fillMaxHeight()
+                                                    .offset {
+                                                        IntOffset(
+                                                            (tick.xPx.roundToInt() - halfLblW).coerceIn(2, max(2, plotSize.width - lblW - 2)),
+                                                            0,
+                                                        )
+                                                    },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
                                                 Text(
-                                                    text = formatAxisTime(ts, data.barStepSec),
-                                                    color = palette.textMuted,
+                                                    text = tick.label,
+                                                    color = if (tick.isMajor) palette.text.copy(alpha = 0.90f) else palette.textMuted,
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 9.sp,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (tick.isMajor) FontWeight.SemiBold else FontWeight.Normal,
+                                                    textAlign = TextAlign.Center,
                                                     maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                             }
                                         }
                                         val cIdx = crosshairIdx
                                         if (cIdx != null && cIdx in activeCandles.indices) {
-                                            val cx = projection.idxToX(cIdx.toDouble()).toInt()
+                                            val cx = projection.idxToX(cIdx.toDouble()).roundToInt()
+                                            val badgeW = with(density) { 108.dp.roundToPx() }
                                             Box(
                                                 modifier = Modifier
-                                                    .offset { IntOffset((cx - 42).coerceIn(2, max(2, plotSize.width - 96)), 2) }
-                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .align(Alignment.CenterStart)
+                                                    .offset { IntOffset((cx - badgeW / 2).coerceIn(2, max(2, plotSize.width - badgeW - 2)), 0) }
+                                                    .clip(RoundedCornerShape(4.dp))
                                                     .background(palette.accent)
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    .padding(horizontal = 6.dp, vertical = 3.dp),
                                             ) {
                                                 Text(
                                                     text = formatBarTimestamp(activeCandles[cIdx].time),
                                                     color = if (palette.isLight) Color.White else palette.bg,
                                                     fontFamily = FontFamily.Monospace,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 8.5.sp,
+                                                    fontSize = 11.sp,
                                                     maxLines = 1,
                                                 )
                                             }
@@ -1989,9 +2052,9 @@ fun ChartScreen(
 private fun ToolbarHairline(palette: OmaPalette) {
     Box(
         modifier = Modifier
-            .padding(horizontal = 4.dp)
+            .padding(horizontal = 5.dp)
             .width(1.dp)
-            .height(18.dp)
+            .height(22.dp)
             .background(palette.border),
     )
 }
@@ -2000,13 +2063,14 @@ private fun ToolbarHairline(palette: OmaPalette) {
 private fun ToolbarIconButton(
     active: Boolean,
     palette: OmaPalette,
+    sizeDp: Dp = 42.dp,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .size(sizeDp)
+            .clip(RoundedCornerShape(7.dp))
             .background(if (active) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -2024,25 +2088,25 @@ private fun FlatTimeframeTab(
 ) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = tf,
             color = if (active) palette.accent else palette.textMuted,
-            fontSize = 11.5.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 14.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
         if (active) {
-            Spacer(Modifier.height(1.dp))
+            Spacer(Modifier.height(2.dp))
             Box(
                 modifier = Modifier
-                    .width(14.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(1.dp))
+                    .width(18.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(1.5.dp))
                     .background(palette.accent),
             )
         }
@@ -2059,10 +2123,10 @@ private fun TimeframeMenuTrigger(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(if (open || !activeIsPinned) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = if (activeIsPinned) 4.dp else 7.dp, vertical = 4.dp),
+            .padding(horizontal = if (activeIsPinned) 6.dp else 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -2070,7 +2134,7 @@ private fun TimeframeMenuTrigger(
             Text(
                 text = activeTimeframe,
                 color = palette.accent,
-                fontSize = 11.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
@@ -2079,7 +2143,7 @@ private fun TimeframeMenuTrigger(
             imageVector = Icons.Outlined.KeyboardArrowDown,
             contentDescription = "Select timeframe",
             tint = if (open || !activeIsPinned) palette.accent else palette.textMuted,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -2093,15 +2157,15 @@ private fun FlatTextAction(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(5.dp))
             .background(if (active) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
     ) {
         Text(
             text = label,
             color = if (active) palette.accent else palette.textMuted,
-            fontSize = 11.sp,
+            fontSize = 13.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
@@ -2111,8 +2175,8 @@ private fun FlatTextAction(
 @Composable
 private fun OhlcItem(label: String, value: String, labelCol: Color, valCol: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = labelCol, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
-        Text(value, color = valCol, fontFamily = FontFamily.Monospace, fontSize = 9.sp)
+        Text(label, color = labelCol, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
+        Text(value, color = valCol, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -2122,9 +2186,11 @@ private fun LegendTextLink(text: String, color: Color, onClick: () -> Unit) {
         text = text,
         color = color,
         fontFamily = FontFamily.Monospace,
-        fontSize = 9.5.sp,
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.Medium,
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
     )
 }
 
@@ -2132,10 +2198,10 @@ private fun LegendTextLink(text: String, color: Color, onClick: () -> Unit) {
 private fun AxisCornerButton(label: String, active: Boolean, palette: OmaPalette, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(4.dp))
             .background(if (active) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 5.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -2143,7 +2209,7 @@ private fun AxisCornerButton(label: String, active: Boolean, palette: OmaPalette
             color = if (active) palette.accent else palette.textMuted,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 9.sp,
+            fontSize = 10.5.sp,
             maxLines = 1,
         )
     }
@@ -2166,31 +2232,43 @@ private fun OscillatorPaneRow(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = title,
                     color = palette.textMuted,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Settings",
-                    tint = palette.textMuted.copy(alpha = 0.78f),
+                Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(5.dp))
                         .clickable(onClick = onSettings),
-                )
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Remove",
-                    tint = palette.textMuted.copy(alpha = 0.78f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Settings",
+                        tint = palette.textMuted.copy(alpha = 0.85f),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(5.dp))
                         .clickable(onClick = onClose),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Remove",
+                        tint = palette.textMuted.copy(alpha = 0.85f),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
         }
         Column(
@@ -2199,12 +2277,12 @@ private fun OscillatorPaneRow(
                 .fillMaxHeight()
                 .background(palette.surface)
                 .border(0.5.dp, palette.border)
-                .padding(horizontal = 5.dp, vertical = 4.dp),
+                .padding(horizontal = 5.dp, vertical = 5.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.End,
         ) {
             axisLabels.forEach { lbl ->
-                Text(lbl, color = palette.textMuted, fontFamily = FontFamily.Monospace, fontSize = 8.5.sp)
+                Text(lbl, color = palette.textMuted, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
             }
         }
     }

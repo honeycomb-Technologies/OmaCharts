@@ -156,24 +156,29 @@ fun TimeframePickerSheet(
                     imageVector = Icons.Outlined.Add,
                     contentDescription = "Add custom interval",
                     tint = if (showAddRow) palette.accent else palette.text,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(23.dp),
                 )
                 Text(
                     text = "Add custom interval...",
                     color = if (showAddRow) palette.accent else palette.text,
-                    fontSize = 14.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
                 )
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Close",
-                    tint = palette.textMuted,
+                Box(
                     modifier = Modifier
-                        .size(20.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(7.dp))
                         .clickable(onClick = onDismiss),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Close",
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
             }
 
             if (showAddRow) {
@@ -257,7 +262,7 @@ fun TimeframePickerSheet(
                                 Text(
                                     text = label,
                                     color = if (selected) palette.accent else palette.textMuted,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                             }
@@ -384,13 +389,13 @@ private fun IntervalSectionHeader(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
             color = palette.textMuted,
-            fontSize = 10.5.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.8.sp,
             modifier = Modifier.weight(1f),
@@ -399,7 +404,7 @@ private fun IntervalSectionHeader(
             imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
             contentDescription = if (expanded) "Collapse $title" else "Expand $title",
             tint = palette.textMuted,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(21.dp),
         )
     }
 }
@@ -419,16 +424,16 @@ private fun IntervalRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (active) palette.accentSoft else Color.Transparent)
             .clickable(onClick = onSelect)
-            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = formatIntervalLabel(tf),
             color = if (active) palette.accent else palette.text,
-            fontSize = 14.sp,
+            fontSize = 16.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             modifier = Modifier.weight(1f),
         )
@@ -437,13 +442,13 @@ private fun IntervalRow(
                 text = "custom",
                 color = palette.textMuted.copy(alpha = 0.72f),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.5.sp,
             )
             Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .clickable(onClick = onDelete),
                 contentAlignment = Alignment.Center,
             ) {
@@ -451,14 +456,14 @@ private fun IntervalRow(
                     imageVector = Icons.Outlined.Close,
                     contentDescription = "Remove custom interval $tf",
                     tint = palette.textMuted,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
         Box(
             modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(40.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .clickable(onClick = onToggleStar),
             contentAlignment = Alignment.Center,
         ) {
@@ -466,7 +471,7 @@ private fun IntervalRow(
                 imageVector = if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
                 contentDescription = if (starred) "Unpin $tf from toolbar" else "Pin $tf to toolbar",
                 tint = if (starred) Color(0xFFF5B82E) else palette.textMuted.copy(alpha = 0.65f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(23.dp),
             )
         }
     }

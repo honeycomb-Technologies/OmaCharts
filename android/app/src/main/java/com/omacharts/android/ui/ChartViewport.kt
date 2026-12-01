@@ -5,13 +5,21 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.omacharts.android.data.CandleDto
+import com.omacharts.android.data.formatAxisTime
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
@@ -280,4 +288,270 @@ data class ChartProjection(
         val idx = idxF.roundToInt().coerceIn(0, n - 1)
         return candles[idx].time
     }
+}
+
+/** TradingView-style nice-number price tick for the right Y-axis and horizontal grid lines. */
+data class PriceAxisTick(
+    val price: Double,
+    val yPx: Float,
+    val isMajor: Boolean,
+)
+
+/** Clean clock/calendar-aligned tick for the bottom X-axis and vertical grid lines. */
+data class TimeAxisTick(
+    val epochSec: Long,
+    val xPx: Float,
+    val label: String,
+    val isMajor: Boolean,
+)
+
+private val NICE_PRICE_MULTIPLIERS = doubleArrayOf(1.0, 2.0, 2.5, 5.0)
+private val NICE_TIME_STEPS_SEC = longArrayOf(
+    60L, 300L, 600L, 900L, 1800L,
+    3600L, 7200L, 10800L, 14400L, 21600L, 28800L, 43200L,
+    86400L, 172800L, 259200L, 432000L, 604800L, 1209600L, 2592000L,
+)
+
+/**
+ * Computes evenly spaced TradingView-style nice-number price ticks (1, 2, 2.5, 5 × 10^n)
+ * synchronized with horizontal grid lines, highlighting major round intervals (e.g. 0.05000, 0.05500).
+ */
+fun computePriceAxisTicks(
+    proj: ChartProjection,
+    plotHeightDp: Float,
+    decimals: Int,
+    tickSize: Double = 0.0,
+    targetSpacingDp: Float = 44f,
+    minSpacingDp: Float = 32f,
+): List<PriceAxisTick> {
+    if (plotHeightDp <= 24f || proj.plotH <= 1f) return emptyList()
+    if (!proj.pMin.isFinite() || !proj.pMax.isFinite() || proj.pMax <= proj.pMin) return emptyList()
+
+    val pxPerDp = proj.plotH / plotHeightDp
+    val edgePadPx = 10f * pxPerDp
+    val minSpacingPx = minSpacingDp * pxPerDp
+    val minDecUnit = 10.0.pow(-decimals.coerceIn(0, 8))
+    val minPrecisionStep = max(
+        if (tickSize.isFinite() && tickSize > 0.0) tickSize else 0.0,
+        minDecUnit,
+    )
+
+    val useWideLog = proj.logScale && proj.pMin > 0.0 && (proj.pMax / proj.pMin) >= 1.8
+    if (useWideLog) {
+        val logMin = log10(proj.pMin)
+        val logMax = log10(proj.pMax)
+        val decades = (logMax - logMin).coerceAtLeast(1e-6)
+        val dpPerDecade = (plotHeightDp / decades).toFloat()
+        val mults = when {
+            dpPerDecade >= 320f -> doubleArrayOf(1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0)
+            dpPerDecade >= 180f -> doubleArrayOf(1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
+            dpPerDecade >= 95f -> doubleArrayOf(1.0, 2.0, 5.0)
+            else -> doubleArrayOf(1.0, 3.0)
+        }
+        val dMin = floor(logMin).toInt()
+        val dMax = ceil(logMax).toInt()
+        val candidates = mutableListOf<PriceAxisTick>()
+        for (d in dMin..dMax) {
+            val decade = 10.0.pow(d)
+            for (m in mults) {
+                val p = m * decade
+                if (p < proj.pMin || p > proj.pMax) continue
+                val y = proj.priceToY(p)
+                if (y in edgePadPx..(proj.plotH - edgePadPx)) {
+                    candidates.add(PriceAxisTick(p, y, isMajor = (m == 1.0 || m == 5.0)))
+                }
+            }
+        }
+        candidates.sortBy { it.yPx }
+        val filtered = mutableListOf<PriceAxisTick>()
+        for (t in candidates) {
+            val prev = filtered.lastOrNull()
+            if (prev == null || abs(t.yPx - prev.yPx) >= minSpacingPx) {
+                filtered.add(t)
+            } else if (t.isMajor && !prev.isMajor) {
+                filtered[filtered.lastIndex] = t
+            }
+        }
+        return filtered
+    }
+
+    val span = proj.pMax - proj.pMin
+    val desiredCount = (plotHeightDp / targetSpacingDp).coerceIn(3f, 20f).toDouble()
+    val rawStep = max(span / desiredCount, minPrecisionStep)
+    val baseExp = floor(log10(rawStep)).toInt()
+
+    var bestStep = rawStep
+    var bestMult = 1.0
+    var bestDiff = Float.POSITIVE_INFINITY
+    var fallbackStep = 0.0
+    var fallbackMult = 1.0
+    var fallbackSpacing = Float.POSITIVE_INFINITY
+
+    for (exp in (baseExp - 1)..(baseExp + 2)) {
+        val mag = 10.0.pow(exp)
+        for (m in NICE_PRICE_MULTIPLIERS) {
+            val step = m * mag
+            if (step < minPrecisionStep * (1.0 - 1e-9)) continue
+            val decRatio = step / minDecUnit
+            if (decRatio < 1e9 && abs(decRatio - round(decRatio)) > 1e-5) continue
+            val spacingDp = ((step / span) * plotHeightDp).toFloat()
+            if (spacingDp >= minSpacingDp) {
+                val diff = abs(spacingDp - targetSpacingDp)
+                if (diff < bestDiff) {
+                    bestDiff = diff
+                    bestStep = step
+                    bestMult = m
+                }
+            } else if (spacingDp > 0f && abs(spacingDp - minSpacingDp) < fallbackSpacing) {
+                fallbackSpacing = abs(spacingDp - minSpacingDp)
+                fallbackStep = step
+                fallbackMult = m
+            }
+        }
+    }
+
+    if (!bestDiff.isFinite() && fallbackStep > 0.0) {
+        bestStep = fallbackStep
+        bestMult = fallbackMult
+    }
+    if (!bestStep.isFinite() || bestStep <= 0.0) return emptyList()
+
+    val majorEvery = when (bestMult) {
+        1.0 -> 5L
+        2.0 -> 5L
+        2.5 -> 4L
+        5.0 -> 2L
+        else -> 5L
+    }
+
+    val firstIdx = ceil(proj.pMin / bestStep - 1e-9).toLong()
+    val lastIdx = floor(proj.pMax / bestStep + 1e-9).toLong()
+    if (lastIdx < firstIdx || (lastIdx - firstIdx) > 80L) return emptyList()
+
+    val out = ArrayList<PriceAxisTick>((lastIdx - firstIdx + 1).toInt())
+    for (k in lastIdx downTo firstIdx) {
+        val rawPrice = k * bestStep
+        val price = if (abs(rawPrice) < bestStep * 1e-9) 0.0 else rawPrice
+        val yPx = proj.priceToY(price)
+        if (yPx in edgePadPx..(proj.plotH - edgePadPx)) {
+            out.add(PriceAxisTick(price = price, yPx = yPx, isMajor = (k % majorEvery == 0L)))
+        }
+    }
+    return out
+}
+
+/**
+ * Computes clean clock/day-aligned X-axis time ticks synchronized with vertical grid lines,
+ * highlighting midnight day-boundary transitions (e.g. "30", "06:00", "12:00", "18:00").
+ */
+fun computeTimeAxisTicks(
+    proj: ChartProjection,
+    plotWidthDp: Float,
+    targetSpacingDp: Float = 78f,
+    minSpacingDp: Float = 62f,
+): List<TimeAxisTick> {
+    if (plotWidthDp <= 48f || proj.plotW <= 1f || proj.candles.isEmpty()) return emptyList()
+
+    val pxPerDp = proj.plotW / plotWidthDp
+    val edgePadPx = 28f * pxPerDp
+    val minSpacingPx = minSpacingDp * pxPerDp
+
+    val tStart = proj.xToTime(0f)
+    val tEnd = proj.xToTime(proj.plotW)
+    val tSpan = (tEnd - tStart).coerceAtLeast(proj.safeStepSec)
+
+    var bestStep = NICE_TIME_STEPS_SEC.last()
+    var bestDiff = Float.POSITIVE_INFINITY
+    for (step in NICE_TIME_STEPS_SEC) {
+        if (step < proj.safeStepSec) continue
+        val spacingDp = ((step.toDouble() / tSpan.toDouble()) * plotWidthDp).toFloat()
+        if (spacingDp >= minSpacingDp) {
+            val diff = abs(spacingDp - targetSpacingDp)
+            if (diff < bestDiff) {
+                bestDiff = diff
+                bestStep = step
+            }
+        }
+    }
+
+    val cal = Calendar.getInstance()
+    val hhmmFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val mmmDFmt = SimpleDateFormat("MMM d", Locale.getDefault())
+    val mmmFmt = SimpleDateFormat("MMM", Locale.getDefault())
+
+    // Align base to local midnight at or before tStart so ticks land cleanly on 00:00, 06:00, 12:00, 18:00
+    cal.timeInMillis = tStart * 1000L
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    val localMidnightSec = cal.timeInMillis / 1000L
+
+    val ticks = mutableListOf<TimeAxisTick>()
+    var ts = localMidnightSec + ceil(((tStart - localMidnightSec).toDouble() / bestStep.toDouble())).toLong() * bestStep
+    var guard = 0
+    var lastMonth = -1
+    var lastYear = -1
+
+    while (ts <= tEnd && guard < 400) {
+        guard++
+        val x = proj.timeToX(ts)
+        if (x in edgePadPx..(proj.plotW - edgePadPx)) {
+            val prev = ticks.lastOrNull()
+            if (prev == null || (x - prev.xPx) >= minSpacingPx) {
+                cal.timeInMillis = ts * 1000L
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                val minute = cal.get(Calendar.MINUTE)
+                val day = cal.get(Calendar.DAY_OF_MONTH)
+                val month = cal.get(Calendar.MONTH)
+                val year = cal.get(Calendar.YEAR)
+                val date = Date(ts * 1000L)
+
+                val isMajor: Boolean
+                val label: String
+                if (bestStep < 86400L) {
+                    val isMidnight = (hour == 0 && minute == 0)
+                    isMajor = isMidnight
+                    label = when {
+                        isMidnight && day == 1 -> mmmFmt.format(date)
+                        isMidnight -> day.toString()
+                        else -> hhmmFmt.format(date)
+                    }
+                } else {
+                    val monthChanged = (lastMonth != -1 && month != lastMonth) || day == 1
+                    val yearChanged = (lastYear != -1 && year != lastYear) || (month == Calendar.JANUARY && day == 1)
+                    isMajor = monthChanged || yearChanged
+                    label = when {
+                        yearChanged -> year.toString()
+                        monthChanged -> mmmFmt.format(date)
+                        else -> mmmDFmt.format(date)
+                    }
+                }
+                lastMonth = month
+                lastYear = year
+                ticks.add(TimeAxisTick(epochSec = ts, xPx = x, label = label, isMajor = isMajor))
+            }
+        }
+        ts += bestStep
+    }
+
+    // Fallback for charts with wide non-trading gaps where calendar stepping yields < 2 visible ticks
+    if (ticks.size < 2) {
+        ticks.clear()
+        val count = (plotWidthDp / targetSpacingDp).roundToInt().coerceIn(3, 7)
+        for (g in 1..count) {
+            val x = proj.plotW * (g.toFloat() / (count + 1).toFloat())
+            val t = proj.xToTime(x)
+            ticks.add(
+                TimeAxisTick(
+                    epochSec = t,
+                    xPx = x,
+                    label = formatAxisTime(t, proj.safeStepSec),
+                    isMajor = false,
+                ),
+            )
+        }
+    }
+
+    return ticks
 }

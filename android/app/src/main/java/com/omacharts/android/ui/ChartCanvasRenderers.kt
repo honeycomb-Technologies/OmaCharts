@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.sp
 import com.omacharts.android.data.CandleDto
 import com.omacharts.android.data.CandleStyleMode
 import com.omacharts.android.data.ChartBundleDto
@@ -58,7 +59,7 @@ private fun DrawScope.drawCanvasLabel(
     y: Float,
     textColor: Color,
     bgColor: Color? = null,
-    textSizePx: Float = 24f,
+    textSizePx: Float = 11.5.sp.toPx(),
 ) {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = textColor.toArgb()
@@ -69,10 +70,12 @@ private fun DrawScope.drawCanvasLabel(
     val fm = paint.fontMetrics
     val h = fm.descent - fm.ascent
     if (bgColor != null) {
+        val padH = textSizePx * 0.28f
+        val padV = textSizePx * 0.18f
         drawRect(
             color = bgColor,
-            topLeft = Offset(x - 6f, y - h + fm.descent - 4f),
-            size = Size(w + 12f, h + 8f),
+            topLeft = Offset(x - padH, y - h + fm.descent - padV),
+            size = Size(w + padH * 2f, h + padV * 2f),
         )
     }
     drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
@@ -89,6 +92,8 @@ fun DrawScope.drawMainPricePane(
     bundle: ChartBundleDto,
     candles: List<CandleDto>,
     proj: ChartProjection,
+    priceTicks: List<PriceAxisTick>,
+    timeTicks: List<TimeAxisTick>,
     vrvp: DynamicVrvpResult?,
     candleStyle: CandleStyleMode,
     palette: OmaPalette,
@@ -108,25 +113,31 @@ fun DrawScope.drawMainPricePane(
     val i1 = ceil(proj.visStart + proj.visCount).toInt().coerceIn(0, n - 1)
     val cfg = bundle.indicators
 
-    // 1. Configurable TradingView chart background grid lines (Both / Horizontal / Vertical / Off + Opacity)
+    // 1. Configurable TradingView chart background grid lines synced 1:1 with nice Y/X axis ticks
     val gridMode = cfg.gridMode
     val gridAlpha = (cfg.gridOpacity * 0.65f).coerceIn(0.08f, 1.0f)
-    val gridCol = if (palette.isLight) {
-        Color(0xFFD7D0E4).copy(alpha = gridAlpha)
-    } else {
-        Color(0xFF33284A).copy(alpha = gridAlpha)
-    }
+    val gridBase = if (palette.isLight) Color(0xFFD7D0E4) else Color(0xFF33284A)
+    val gridCol = gridBase.copy(alpha = gridAlpha)
+    val majorGridCol = gridBase.copy(alpha = (gridAlpha * 1.35f).coerceAtMost(0.95f))
     if (gridMode == "both" || gridMode == "horizontal") {
-        for (g in 1..5) {
-            val y = plotH * (g / 6f)
-            drawLine(gridCol, Offset(0f, y), Offset(plotW, y), strokeWidth = 1.0f)
+        for (tick in priceTicks) {
+            drawLine(
+                color = if (tick.isMajor) majorGridCol else gridCol,
+                start = Offset(0f, tick.yPx),
+                end = Offset(plotW, tick.yPx),
+                strokeWidth = if (tick.isMajor) 1.25f else 1.0f,
+            )
         }
     }
     if (gridMode == "both" || gridMode == "vertical") {
-        val vGridCount = 5
-        for (g in 1 until vGridCount) {
-            val x = plotW * (g / vGridCount.toFloat())
-            drawLine(gridCol.copy(alpha = gridAlpha * 0.85f), Offset(x, 0f), Offset(x, plotH), strokeWidth = 1.0f)
+        for (tick in timeTicks) {
+            drawLine(
+                color = if (tick.isMajor) majorGridCol.copy(alpha = (gridAlpha * 1.15f).coerceAtMost(0.9f))
+                else gridCol.copy(alpha = gridAlpha * 0.85f),
+                start = Offset(tick.xPx, 0f),
+                end = Offset(tick.xPx, plotH),
+                strokeWidth = if (tick.isMajor) 1.2f else 1.0f,
+            )
         }
     }
 
@@ -406,11 +417,11 @@ fun DrawScope.drawMainPricePane(
             val lbl = if (alert.name.isNotBlank()) "ALM · ${alert.name}" else "ALARM ${formatPrice(priceVal, decimals)}"
             drawCanvasLabel(
                 text = lbl,
-                x = 12f,
-                y = (y - 6f).coerceAtLeast(24f),
+                x = 14f,
+                y = (y - 8f).coerceAtLeast(32f),
                 textColor = Color(0xFFF59E0B),
-                bgColor = palette.surface.copy(alpha = 0.85f),
-                textSizePx = 20f,
+                bgColor = palette.surface.copy(alpha = 0.88f),
+                textSizePx = 11.sp.toPx(),
             )
         }
     }
@@ -576,10 +587,10 @@ private fun DrawScope.drawSingleDrawing(
                 drawLine(lCol.copy(alpha = 0.85f), Offset(leftX, y), Offset(rightX, y), strokeWidth = 1.8f)
                 drawCanvasLabel(
                     text = "%.3f (%s)".format(ratio, formatPrice(lvP, decimals)),
-                    x = leftX + 6f,
-                    y = y - 4f,
+                    x = leftX + 8f,
+                    y = y - 6f,
                     textColor = lCol,
-                    textSizePx = 20f,
+                    textSizePx = 11.sp.toPx(),
                 )
             }
             drawLine(
@@ -613,11 +624,11 @@ private fun DrawScope.drawSingleDrawing(
             val label = "${if (kind == "long-pos") "LONG" else "SHORT"} R:R %.2f".format(rr)
             drawCanvasLabel(
                 text = label,
-                x = leftX + 8f,
-                y = yE - 8f,
+                x = leftX + 10f,
+                y = yE - 10f,
                 textColor = palette.text,
-                bgColor = palette.surface.copy(alpha = 0.88f),
-                textSizePx = 21f,
+                bgColor = palette.surface.copy(alpha = 0.90f),
+                textSizePx = 11.5.sp.toPx(),
             )
         }
         "measure" -> {
@@ -636,11 +647,11 @@ private fun DrawScope.drawSingleDrawing(
             val bars = abs((p2.time - p1.time) / proj.safeStepSec)
             drawCanvasLabel(
                 text = "${formatPrice(abs(dp), decimals)} (${formatSignedPct(pct)}) · ${bars}b",
-                x = tl.x + 8f,
-                y = (tl.y - 8f).coerceAtLeast(26f),
+                x = tl.x + 10f,
+                y = (tl.y - 10f).coerceAtLeast(34f),
                 textColor = Color.White,
                 bgColor = mCol.copy(alpha = 0.92f),
-                textSizePx = 22f,
+                textSizePx = 11.5.sp.toPx(),
             )
         }
         "brush" -> {
@@ -665,8 +676,8 @@ private fun DrawScope.drawSingleDrawing(
                 x = proj.timeToX(pt.time),
                 y = proj.priceToY(pt.price),
                 textColor = col,
-                bgColor = palette.surface.copy(alpha = 0.86f),
-                textSizePx = 26f,
+                bgColor = palette.surface.copy(alpha = 0.88f),
+                textSizePx = 13.sp.toPx(),
             )
         }
     }
@@ -720,11 +731,11 @@ private fun DrawScope.drawDraftPreview(
                 val pct = if (draft.p1.price > 0.0) (dp / draft.p1.price) * 100.0 else 0.0
                 drawCanvasLabel(
                     "${formatPrice(abs(dp), decimals)} (${formatSignedPct(pct)})",
-                    tl.x + 8f,
-                    (tl.y - 8f).coerceAtLeast(26f),
+                    tl.x + 10f,
+                    (tl.y - 10f).coerceAtLeast(34f),
                     Color.White,
-                    col.copy(alpha = 0.9f),
-                    22f,
+                    col.copy(alpha = 0.92f),
+                    11.5.sp.toPx(),
                 )
             }
         }

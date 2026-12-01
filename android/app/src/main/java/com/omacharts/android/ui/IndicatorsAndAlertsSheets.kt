@@ -186,7 +186,7 @@ fun FullIndicatorsSheet(
                     Text(
                         text = "Indicators & Settings (18)",
                         color = palette.text,
-                        fontSize = 15.5.sp,
+                        fontSize = 17.5.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -198,7 +198,7 @@ fun FullIndicatorsSheet(
                     value = search,
                     onValueChange = { search = it },
                     singleLine = true,
-                    placeholder = { Text("Search VRVP, EMA, Ichimoku, VMC, MACD…", color = palette.textMuted, fontSize = 12.sp) },
+                    placeholder = { Text("Search VRVP, EMA, Ichimoku, VMC, MACD…", color = palette.textMuted, fontSize = 14.sp) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.accent,
                         unfocusedBorderColor = palette.border,
@@ -256,58 +256,70 @@ fun FullIndicatorsSheet(
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = if (fav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                contentDescription = "Favorite",
-                                tint = if (fav) palette.accent else palette.textMuted,
+                            Box(
                                 modifier = Modifier
-                                    .size(20.dp)
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(7.dp))
                                     .clickable {
                                         val nextFavs = if (fav) config.favoriteIndicators - item.id
                                         else config.favoriteIndicators + item.id
                                         onChangeConfig(config.copy(favoriteIndicators = nextFavs))
                                     },
-                            )
-                            Spacer(Modifier.width(10.dp))
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (fav) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    contentDescription = "Favorite",
+                                    tint = if (fav) palette.accent else palette.textMuted,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = item.name,
                                     color = if (active) palette.accent else palette.text,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 15.5.sp,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                                 Text(
                                     text = item.subtitle,
                                     color = palette.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.5.sp,
                                 )
                             }
                             if (item.id != "axis") {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .clip(RoundedCornerShape(5.dp))
                                         .background(if (active) palette.accentSoft else Color.Transparent)
                                         .clickable { onChangeConfig(config.toggleItem(item.id)) }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
                                 ) {
                                     Text(
                                         text = if (active) "ON" else "OFF",
                                         color = if (active) palette.accent else palette.textMuted,
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(4.dp))
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Settings",
-                                tint = palette.textMuted,
+                            Box(
                                 modifier = Modifier
-                                    .size(20.dp)
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(7.dp))
                                     .clickable { inspectingId = item.id },
-                            )
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Settings",
+                                    tint = palette.textMuted,
+                                    modifier = Modifier.size(23.dp),
+                                )
+                            }
                         }
                         HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
                     }
@@ -341,32 +353,44 @@ private fun IndicatorInspectorView(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "Back",
-            tint = palette.textMuted,
+        Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(38.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .clickable(onClick = onBack),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = "Back",
+                tint = palette.textMuted,
+                modifier = Modifier.size(24.dp),
+            )
+        }
         Text(
             text = itemTitle,
             color = palette.text,
-            fontSize = 15.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
         if (alarmKind != null) {
             SmallPillChip("+ Alarm", true, palette) { onAddIndicatorAlarm(alarmKind) }
         }
-        Icon(
-            imageVector = Icons.Outlined.Close,
-            contentDescription = "Close",
-            tint = palette.textMuted,
+        Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(38.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .clickable(onClick = onDone),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "Close",
+                tint = palette.textMuted,
+                modifier = Modifier.size(24.dp),
+            )
+        }
     }
     HorizontalDivider(color = palette.border)
 
@@ -790,7 +814,7 @@ private fun SettingSwitch(label: String, checked: Boolean, palette: OmaPalette, 
             .clickable { onToggle(!checked) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, color = palette.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(label, color = palette.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
         Switch(
             checked = checked,
             onCheckedChange = onToggle,
@@ -819,9 +843,9 @@ private fun IntStepperRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, color = palette.text, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+        Text(label, color = palette.text, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
         SmallPillChip("−", false, palette) { onChange((value - step).coerceIn(minV, maxV)) }
-        Text("$value", color = palette.text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("$value", color = palette.text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         SmallPillChip("+", false, palette) { onChange((value + step).coerceIn(minV, maxV)) }
     }
 }
@@ -841,21 +865,21 @@ private fun DoubleStepperRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, color = palette.text, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+        Text(label, color = palette.text, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
         SmallPillChip("−", false, palette) { onChange((value - step).coerceIn(minV, maxV)) }
-        Text("%.2f".format(value), color = palette.text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("%.2f".format(value), color = palette.text, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         SmallPillChip("+", false, palette) { onChange((value + step).coerceIn(minV, maxV)) }
     }
 }
 
 @Composable
 private fun ColorSwatchesRow(activeHex: String, palette: OmaPalette, onSelect: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         DRAWING_PALETTE_HEX.forEach { hex ->
             val sel = activeHex.equals(hex, ignoreCase = true)
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(Color(parseHexColor(hex)))
                     .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.text else palette.border, CircleShape)

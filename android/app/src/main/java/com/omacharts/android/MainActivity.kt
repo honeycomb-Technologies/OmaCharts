@@ -218,7 +218,7 @@ private fun SleekBottomTabBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .height(60.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SleekTabItem(
@@ -261,7 +261,7 @@ private fun SleekTabItem(
     val tint = if (selected) palette.accent else palette.textMuted
     Column(
         modifier = modifier
-            .height(50.dp)
+            .height(60.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -274,14 +274,14 @@ private fun SleekTabItem(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(26.dp),
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 10.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
