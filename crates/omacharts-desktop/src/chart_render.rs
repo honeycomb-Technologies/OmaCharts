@@ -2526,7 +2526,7 @@ fn render_drawing(
                         .child(
                             text(format_price(*price, market.price_decimals))
                                 .font(TextStyle::new(9.0, 700.0).mono())
-                                .color(c("#0B0E14")),
+                                .color(contrast_fg(col_d)),
                         ),
                 );
             }
@@ -2535,6 +2535,20 @@ fn render_drawing(
             let a = pt_px(*p1);
             if a[1] >= 0.0 && a[1] <= xf.plot_h && a[0] <= xf.plot_w {
                 sh = draw_seg(sh, [a[0].max(0.0), a[1]], [xf.plot_w, a[1]], lw, col_d);
+                axis_labels.push(
+                    el()
+                        .key(format!("drw-hray-{}", d.id))
+                        .absolute(xf.plot_w + 2.0, (a[1] - 8.0).clamp(2.0, xf.plot_h - 16.0))
+                        .px(4.0)
+                        .py(1.0)
+                        .radius(3.0)
+                        .fill(col_d)
+                        .child(
+                            text(format_price(p1.price, market.price_decimals))
+                                .font(TextStyle::new(9.0, 700.0).mono())
+                                .color(contrast_fg(col_d)),
+                        ),
+                );
             }
         }
         DrawingGeometry::VLine { time } => {

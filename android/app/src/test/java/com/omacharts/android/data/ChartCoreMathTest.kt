@@ -2,6 +2,11 @@ package com.omacharts.android.data
 
 import com.omacharts.android.ui.ChartProjection
 import com.omacharts.android.ui.computePriceAxisTicks
+import com.omacharts.android.ui.contrastInkArgb
+import com.omacharts.android.ui.extractHorizontalLineAxisTags
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -139,5 +144,88 @@ class ChartCoreMathTest {
         val vpRight = computeDynamicVrvp(partial, 80, 159, cfg, tickSize = 0.01)!!
         assertFalse(vpLeft.usedGlobalVolume)
         assertFalse(vpRight.usedGlobalVolume)
+    }
+
+    @Test
+    fun extractHorizontalLineAxisTagsFiltersAndOrdersHLineAndHRayCleanly() {
+        val candles = (0..40).map { i ->
+            CandleDto(time = 1_700_000_000L + i * 3600L, open = 0.045, high = 0.055, low = 0.040, close = 0.046)
+        }
+        val proj = ChartProjection(
+            plotW = 800f,
+            plotH = 1000f,
+            visStart = 0.0,
+            visCount = 40.0,
+            pMin = 0.038,
+            pMax = 0.056,
+            logScale = false,
+            candles = candles,
+            stepSec = 3600L,
+        )
+        val hlineSelected = DrawingDto(
+            id = "h1",
+            marketKey = "strike:NIGHT-USD",
+            color = "#C084FC",
+            geometry = buildJsonObject {
+                put("kind", "h-line")
+                put("price", 0.0525)
+            },
+        )
+        val hlineUnselected = DrawingDto(
+            id = "h2",
+            marketKey = "strike:NIGHT-USD",
+            color = "#7E22CE",
+            geometry = buildJsonObject {
+                put("kind", "h-line")
+                put("price", 0.0447)
+            },
+        )
+        val hrayVisible = DrawingDto(
+            id = "r1",
+            marketKey = "strike:NIGHT-USD",
+            color = "#F59E0B",
+            geometry = buildJsonObject {
+                put("kind", "h-ray")
+                putJsonObject("p1") {
+                    put("time", candles[20].time)
+                    put("price", 0.0467)
+                }
+            },
+        )
+        val hlineHidden = hlineUnselected.copy(id = "h-hidden", visible = false)
+        val hlineOffscreen = DrawingDto(
+            id = "h-off",
+            marketKey = "strike:NIGHT-USD",
+            color = "#C084FC",
+            geometry = buildJsonObject {
+                put("kind", "h-line")
+                put("price", 0.0900)
+            },
+        )
+        val trendline = DrawingDto(
+            id = "t1",
+            marketKey = "strike:NIGHT-USD",
+            color = "#C084FC",
+            geometry = buildJsonObject {
+                put("kind", "trendline")
+            },
+        )
+
+        val tags = extractHorizontalLineAxisTags(
+            drawings = listOf(hlineSelected, hlineUnselected, hrayVisible, hlineHidden, hlineOffscreen, trendline),
+            draftPreview = null,
+            projection = proj,
+            selectedDrawingId = "h1",
+        )
+        assertEquals(3, tags.size)
+        assertEquals("h1", tags.last().id)
+        assertTrue(tags.last().selected)
+        assertEquals(0.0525, tags.last().price, 1e-9)
+
+        // Luminance-aware foreground contrast check
+        assertEquals(0xFF0B0E14.toInt(), contrastInkArgb(0xFFC084FC)) // bright lavender -> dark ink
+        assertEquals(0xFF0B0E14.toInt(), contrastInkArgb(0xFFF59E0B)) // amber -> dark ink
+        assertEquals(0xFFFFFFFF.toInt(), contrastInkArgb(0xFF7E22CE)) // deep purple -> white ink
+        assertEquals(0xFFFFFFFF.toInt(), contrastInkArgb(0xFFEF4444)) // red -> white ink
     }
 }

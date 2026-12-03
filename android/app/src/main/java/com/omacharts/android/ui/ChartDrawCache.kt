@@ -32,6 +32,7 @@ class ChartDrawCache {
     }
 
     companion object {
+        val MONO_BOLD: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         val DASH_6_6: PathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
         val DASH_8_6: PathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
         val DASH_10_8: PathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)

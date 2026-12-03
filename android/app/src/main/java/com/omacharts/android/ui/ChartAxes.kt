@@ -32,7 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,18 +52,112 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omacharts.android.data.CandleDto
+import com.omacharts.android.data.DrawingDto
 import com.omacharts.android.data.DynamicVrvpResult
+import com.omacharts.android.data.MobileDrawingTool
 import com.omacharts.android.data.formatBarTimestamp
 import com.omacharts.android.data.formatCountdown
 import com.omacharts.android.data.formatPrice
+import com.omacharts.android.data.parseHexColor
 import com.omacharts.android.data.remainingCandleCloseSec
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 internal val Y_AXIS_WIDTH = 80.dp
 internal val X_AXIS_HEIGHT = 32.dp
+
+/** Price pill metadata for a visible Horizontal Line (`h-line`) or Horizontal Ray (`h-ray`) on the right Y-axis. */
+internal data class HorizontalLineAxisTag(
+    val id: String,
+    val price: Double,
+    val yPx: Float,
+    val colorArgb: Long,
+    val selected: Boolean,
+)
+
+/** Picks crisp dark or white foreground ink based on perceived RGB luminance of the pill color. */
+internal fun contrastInkArgb(bgColorArgb: Long): Int {
+    val r = ((bgColorArgb ushr 16) and 0xFFL) / 255f
+    val g = ((bgColorArgb ushr 8) and 0xFFL) / 255f
+    val b = (bgColorArgb and 0xFFL) / 255f
+    val lum = 0.299f * r + 0.587f * g + 0.114f * b
+    return if (lum > 0.56f) 0xFF0B0E14.toInt() else 0xFFFFFFFF.toInt()
+}
+
+/**
+ * Extracts right Y-axis price tags for all visible Horizontal Lines (`h-line`) and Horizontal Rays
+ * (`h-ray`, including an active draft preview), ordered so the selected/dragged line renders on top.
+ */
+internal fun extractHorizontalLineAxisTags(
+    drawings: List<DrawingDto>,
+    draftPreview: DrawingDraftPreview?,
+    projection: ChartProjection,
+    selectedDrawingId: String?,
+): List<HorizontalLineAxisTag> {
+    if (projection.plotH <= 1f) return emptyList()
+    val out = ArrayList<HorizontalLineAxisTag>()
+
+    for (d in drawings) {
+        if (d.deleted || !d.visible) continue
+        val g = d.geometry
+        val kind = g["kind"]?.jsonPrimitive?.content ?: continue
+        val price: Double = when (kind) {
+            "h-line" -> g["price"]?.jsonPrimitive?.doubleOrNull ?: continue
+            "h-ray" -> {
+                val p1 = g["p1"] as? JsonObject ?: continue
+                val t = p1["time"]?.jsonPrimitive?.longOrNull ?: continue
+                if (projection.timeToX(t) > projection.plotW) continue
+                p1["price"]?.jsonPrimitive?.doubleOrNull ?: continue
+            }
+            else -> continue
+        }
+        if (!price.isFinite()) continue
+        val yPx = projection.priceToY(price)
+        if (yPx < 0f || yPx > projection.plotH) continue
+        out.add(
+            HorizontalLineAxisTag(
+                id = d.id,
+                price = price,
+                yPx = yPx,
+                colorArgb = parseHexColor(d.color, 0xFFC084FC),
+                selected = d.id == selectedDrawingId,
+            ),
+        )
+    }
+
+    if (draftPreview != null &&
+        (draftPreview.tool == MobileDrawingTool.HLINE || draftPreview.tool == MobileDrawingTool.HRAY)
+    ) {
+        val pt = draftPreview.p2
+        val reachesRight = draftPreview.tool == MobileDrawingTool.HLINE || projection.timeToX(pt.time) <= projection.plotW
+        if (reachesRight && pt.price.isFinite()) {
+            val yPx = projection.priceToY(pt.price)
+            if (yPx in 0f..projection.plotH) {
+                out.add(
+                    HorizontalLineAxisTag(
+                        id = "__draft__",
+                        price = pt.price,
+                        yPx = yPx,
+                        colorArgb = 0xFFF59E0B,
+                        selected = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    // Unselected tags first, selected/draft tag last so active level always draws on top
+    if (out.size > 1) {
+        out.sortBy { if (it.selected) 1 else 0 }
+    }
+    return out
+}
 
 /**
  * Right Price Y-Axis: renders evenly spaced nice-number ticks directly on a single Canvas (zero
@@ -73,6 +171,9 @@ internal fun ChartPriceYAxis(
     priceTicks: List<PriceAxisTick>,
     activeCandles: List<CandleDto>,
     lastBar: CandleDto?,
+    drawings: List<DrawingDto>,
+    selectedDrawingId: String?,
+    draftPreview: DrawingDraftPreview?,
     dynamicVrvp: DynamicVrvpResult?,
     showVrvpPoc: Boolean,
     showCountdown: Boolean,
@@ -136,12 +237,14 @@ internal fun ChartPriceYAxis(
             val avoidMarkPx = with(density) { (if (showCountdown) 28.dp else 20.dp).toPx() }
             val avoidPocPx = with(density) { 20.dp.toPx() }
             val avoidCrossPx = with(density) { 21.dp.toPx() }
+            val avoidLinePx = with(density) { 15.dp.toPx() }
             val yLastCheck = lastBar?.let { projection.priceToY(it.close) }
             val yPocRaw = if (showVrvpPoc && dynamicVrvp != null) projection.priceToY(dynamicVrvp.pocPrice) else null
             val pocY = if (yPocRaw != null && (yLastCheck == null || abs(yPocRaw - yLastCheck) >= avoidMarkPx)) yPocRaw else null
             val yCrossCheck = crosshairPrice?.let { projection.priceToY(it) }
+            val hLineTags = extractHorizontalLineAxisTags(drawings, draftPreview, projection, selectedDrawingId)
 
-            // Draw all nice-number tick labels in one Canvas draw call (zero composable churn on pan/zoom!)
+            // Draw nice-number ticks + horizontal line/ray price pills in one Canvas draw call (zero composable churn!)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val paint = drawCache.axisTextPaint
                 paint.textSize = 11.5.sp.toPx()
@@ -157,8 +260,9 @@ internal fun ChartPriceYAxis(
                     if (yLastCheck != null && abs(yPx - yLastCheck) < avoidMarkPx) continue
                     if (pocY != null && abs(yPx - pocY) < avoidPocPx) continue
                     if (yCrossCheck != null && abs(yPx - yCrossCheck) < avoidCrossPx) continue
+                    if (hLineTags.any { abs(yPx - it.yPx) < avoidLinePx }) continue
                     paint.color = if (tick.isMajor) majorColor else normalColor
-                    paint.typeface = if (tick.isMajor) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
+                    paint.typeface = if (tick.isMajor) ChartDrawCache.MONO_BOLD else Typeface.MONOSPACE
                     val clampedY = yPx.coerceIn(9.dp.toPx(), (size.height - 9.dp.toPx()).coerceAtLeast(9.dp.toPx()))
                     drawContext.canvas.nativeCanvas.drawText(
                         formatPrice(tick.price, decimals),
@@ -166,6 +270,46 @@ internal fun ChartPriceYAxis(
                         clampedY + baselineShift,
                         paint,
                     )
+                }
+
+                if (hLineTags.isNotEmpty()) {
+                    val pillH = 18.dp.toPx()
+                    val halfH = pillH * 0.5f
+                    val insetX = 2.dp.toPx()
+                    val pillW = (size.width - insetX * 2f).coerceAtLeast(1f)
+                    val corner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                    val textRightX = size.width - 6.dp.toPx()
+                    paint.textSize = 10.5.sp.toPx()
+                    paint.typeface = ChartDrawCache.MONO_BOLD
+                    val tagFm = paint.fontMetrics
+                    val tagBaselineShift = -(tagFm.ascent + tagFm.descent) * 0.5f
+                    val maxTop = (size.height - pillH - 1f).coerceAtLeast(1f)
+
+                    for (tag in hLineTags) {
+                        val top = (tag.yPx - halfH).coerceIn(1f, maxTop)
+                        drawRoundRect(
+                            color = Color(tag.colorArgb),
+                            topLeft = Offset(insetX, top),
+                            size = Size(pillW, pillH),
+                            cornerRadius = corner,
+                        )
+                        if (tag.selected) {
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.85f),
+                                topLeft = Offset(insetX, top),
+                                size = Size(pillW, pillH),
+                                cornerRadius = corner,
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                        }
+                        paint.color = contrastInkArgb(tag.colorArgb)
+                        drawContext.canvas.nativeCanvas.drawText(
+                            formatPrice(tag.price, decimals),
+                            textRightX,
+                            top + halfH + tagBaselineShift,
+                            paint,
+                        )
+                    }
                 }
             }
 
@@ -351,7 +495,7 @@ internal fun ChartTimeXAxisRow(
 
                     for (tick in timeTicks) {
                         paint.color = if (tick.isMajor) majorColor else normalColor
-                        paint.typeface = if (tick.isMajor) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE
+                        paint.typeface = if (tick.isMajor) ChartDrawCache.MONO_BOLD else Typeface.MONOSPACE
                         val clampedX = tick.xPx.coerceIn(halfPad, (size.width - halfPad).coerceAtLeast(halfPad))
                         drawContext.canvas.nativeCanvas.drawText(tick.label, clampedX, baselineY, paint)
                     }
