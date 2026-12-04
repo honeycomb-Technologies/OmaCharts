@@ -1,11 +1,14 @@
-use crate::chart_render::{ChartTransform, draw_dashed_line, draw_dot, fill_zero_wave, handle_chart_wheel};
+use crate::chart_render::{
+    ChartTransform, draw_dashed_line, draw_dot, fill_zero_wave, handle_chart_wheel,
+    handle_chart_zoom, handle_oscillator_drag,
+};
 use crate::icons::icon_gear;
-use crate::state::{AppState, TileRuntime};
+use crate::state::{AppState, TileRuntime, fit_tile_viewport};
 use crate::theme::{OmaTheme, c, contrast_fg};
 use omacharts_core::db::TileState;
 use omacharts_core::types::{Candle, CandleStyle, compute_heikin_ashi, format_compact, format_price};
 use rune::{
-    Color, Cursor, Cx, El, LineCap, PointerEvent, Shape, Spring, TextStyle, Tx, WheelEvent,
+    Color, Cursor, Cx, Drag, El, LineCap, PointerEvent, Shape, Spring, TextStyle, Tx, WheelEvent,
     canvas, el, row, text,
 };
 
@@ -178,6 +181,9 @@ pub fn build_extra_osc_pane(
     let tid_move = tile.id.clone();
     let tid_hover = tile.id.clone();
     let tid_wheel = tile.id.clone();
+    let tid_mag = tile.id.clone();
+    let tid_drag = tile.id.clone();
+    let tid_dbl = tile.id.clone();
 
     el()
         .key(pane_key.clone())
@@ -209,6 +215,21 @@ pub fn build_extra_osc_pane(
             tx.instant();
             handle_chart_wheel(st, &tid_wheel, ev);
             true
+        })
+        .on_magnify(move |st: &mut AppState, ev, tx: &mut Tx| {
+            tx.instant();
+            handle_chart_zoom(st, &tid_mag, ev.x, (1.0 + ev.delta as f64).clamp(0.75, 1.35));
+            true
+        })
+        .on_drag(move |st: &mut AppState, d: &mut Drag, tx: &mut Tx| {
+            tx.instant();
+            handle_oscillator_drag(st, &tid_drag, d);
+        })
+        .on_double_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+            tx.instant();
+            if let Some(r) = st.runtimes.get_mut(&tid_dbl) {
+                fit_tile_viewport(r);
+            }
         })
         .child(
             canvas(sh)

@@ -68,7 +68,56 @@ internal class ChartGestureBridge(
     val onPersistDraggedDrawing: (DrawingDto) -> Unit,
     val onCommitNewDrawing: (DrawingDto, Boolean) -> Unit,
     val onStartKineticFling: (Float) -> Unit,
+) {
+    /** Projects this bridge down to pure viewport-navigation callbacks for oscillator sub-panes. */
+    fun asOscillatorBridge(): OscillatorGestureBridge = OscillatorGestureBridge(
+        scope = scope,
+        haptic = haptic,
+        viewport = viewport,
+        gestureActiveRef = gestureActiveRef,
+        touchSlopPx = touchSlopPx,
+        getCandles = getCandles,
+        getCrosshairIdx = getCrosshairIdx,
+        onCancelFling = onCancelFling,
+        onDismissFlyout = onDismissFlyout,
+        onCheckBackfill = onCheckBackfill,
+        onSetCrosshair = onSetCrosshair,
+        onClearSelection = { onSetSelectedId(null) },
+        onStartKineticFling = onStartKineticFling,
+    )
+}
+
+/**
+ * Navigation-only gesture bridge for oscillator sub-panes (VMC Cipher B, RSI, MACD, StochRSI,
+ * Squeeze, ATR, ADX, CVD). Shares the exact same [ChartViewportState] and kinetic physics as the
+ * main chart while never creating or mutating main-chart drawings or manual price bounds.
+ */
+internal class OscillatorGestureBridge(
+    val scope: CoroutineScope,
+    val haptic: HapticFeedback,
+    val viewport: ChartViewportState,
+    val gestureActiveRef: BooleanArray,
+    val touchSlopPx: Float,
+    val getCandles: () -> List<CandleDto>,
+    val getCrosshairIdx: () -> Int?,
+    val onCancelFling: () -> Unit,
+    val onDismissFlyout: () -> Unit,
+    val onCheckBackfill: (Int) -> Unit,
+    val onSetCrosshair: (Int?, Double?) -> Unit,
+    val onClearSelection: () -> Unit,
+    val onStartKineticFling: (Float) -> Unit,
 )
+
+/** Computes the bar-index shift when historical backfill prepends older candles mid-gesture. */
+private fun resolvePrependShift(candles: List<CandleDto>, trackedFirstBarTime: Long): Pair<Double, Long> {
+    if (candles.isEmpty()) return 0.0 to trackedFirstBarTime
+    val curFirstT = candles.first().time
+    if (curFirstT == trackedFirstBarTime || trackedFirstBarTime <= 0L) {
+        return 0.0 to curFirstT
+    }
+    val shift = candles.indexOfFirst { it.time >= trackedFirstBarTime }.coerceAtLeast(0)
+    return shift.toDouble() to curFirstT
+}
 
 internal fun Modifier.chartCanvasGestures(bridge: ChartGestureBridge): Modifier = pointerInput(Unit) {
     var lastTapMs = 0L
@@ -210,12 +259,9 @@ internal fun Modifier.chartCanvasGestures(bridge: ChartGestureBridge): Modifier 
                             bridge.onSetCrosshair(null, null)
                         }
                     } else if (rawSpan >= 20f) {
-                        val curFirstT = liveCandles.first().time
-                        if (curFirstT != pinchFirstBarTime && pinchFirstBarTime > 0L) {
-                            val shift = liveCandles.indexOfFirst { it.time >= pinchFirstBarTime }.coerceAtLeast(0)
-                            pinchStartVisStart += shift.toDouble()
-                            pinchFirstBarTime = curFirstT
-                        }
+                        val (shift, nextFirstT) = resolvePrependShift(liveCandles, pinchFirstBarTime)
+                        pinchStartVisStart += shift
+                        pinchFirstBarTime = nextFirstT
                         val scaleX = (rawSpan / pinchStartSpan).toDouble().coerceIn(0.15, 8.0)
                         val curAnchorFracX = (centroid.x / livePlotW).toDouble().coerceIn(-0.5, 1.5)
                         bridge.viewport.applyPinchTransform(
@@ -321,12 +367,9 @@ internal fun Modifier.chartCanvasGestures(bridge: ChartGestureBridge): Modifier 
                 }
 
                 if ((tool == MobileDrawingTool.CURSOR || hadMultiTouch) && movedBeyondSlop) {
-                    val curFirstT = liveCandles.first().time
-                    if (curFirstT != panFirstBarTime && panFirstBarTime > 0L) {
-                        val shift = liveCandles.indexOfFirst { it.time >= panFirstBarTime }.coerceAtLeast(0)
-                        panStartVisStart += shift.toDouble()
-                        panFirstBarTime = curFirstT
-                    }
+                    val (shift, nextFirstT) = resolvePrependShift(liveCandles, panFirstBarTime)
+                    panStartVisStart += shift
+                    panFirstBarTime = nextFirstT
                     val stepDx = curPos.x - prevSinglePos.x
                     val nowMs = System.currentTimeMillis()
                     val dtSec = ((nowMs - prevMoveMs).coerceAtLeast(1L)) / 1000f
@@ -455,6 +498,232 @@ internal fun Modifier.chartCanvasGestures(bridge: ChartGestureBridge): Modifier 
                     bridge.handleHitRadiusPx, bridge.bodyHitRadiusPx,
                 )
                 bridge.onSetSelectedId(hit?.drawingId)
+            }
+        }
+    }
+}
+
+/**
+ * Full TradingView-grade touch controls for oscillator sub-panes (VMC Cipher B, RSI, MACD,
+ * StochRSI, Squeeze, ATR, ADX, CVD), synchronized 1:1 with the main price chart's viewport:
+ * - 1-finger horizontal drag + kinetic inertia fling + left-edge history backfill
+ * - 2-finger pinch-zoom (spread/compress) + simultaneous centroid panning with zero drift
+ * - Long-press crosshair scrub synchronized vertically across main chart, oscillators & time axis
+ * - Double-tap to fit/reset viewport; single tap dismisses active crosshair or drawing selection
+ */
+internal fun Modifier.oscillatorCanvasGestures(bridge: OscillatorGestureBridge): Modifier = pointerInput(bridge) {
+    var lastTapMs = -10_000L
+    var lastTapPos = Offset.Zero
+
+    fun xToBarIdx(x: Float, plotW: Float, candleCount: Int): Int {
+        val idxF = bridge.viewport.visStart + (x.toDouble() / plotW.toDouble()) * bridge.viewport.visCount
+        return idxF.roundToInt().coerceIn(0, max(0, candleCount - 1))
+    }
+
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        bridge.onCancelFling()
+        bridge.onDismissFlyout()
+        bridge.gestureActiveRef[0] = true
+
+        val downPos = down.position
+        val candlesAtDown = bridge.getCandles()
+        if (candlesAtDown.isEmpty()) {
+            bridge.gestureActiveRef[0] = false
+            return@awaitEachGesture
+        }
+
+        var movedBeyondSlop = false
+        var hadMultiTouch = false
+        var inPinchNow = false
+        var isCrosshairScrub = false
+
+        var pinchIdA: PointerId? = null
+        var pinchIdB: PointerId? = null
+        var pinchStartSpan = 1f
+        var pinchStartVisStart = bridge.viewport.visStart
+        var pinchStartVisCount = bridge.viewport.visCount
+        var pinchFirstBarTime = candlesAtDown.first().time
+        var pinchStartAnchorFracX = 0.5
+
+        var panStartPos = downPos
+        var panStartVisStart = bridge.viewport.visStart
+        var panFirstBarTime = candlesAtDown.first().time
+        var prevSinglePos = downPos
+        var prevMoveMs = down.uptimeMillis
+        var lastUpMs = down.uptimeMillis
+        var velX = 0f
+
+        val longPressJob = bridge.scope.launch {
+            delay(280L)
+            if (!movedBeyondSlop && !hadMultiTouch) {
+                isCrosshairScrub = true
+                bridge.haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                val liveCandles = bridge.getCandles()
+                val livePlotW = size.width.toFloat().coerceAtLeast(1f)
+                if (liveCandles.isNotEmpty()) {
+                    val idx = xToBarIdx(downPos.x, livePlotW, liveCandles.size)
+                    bridge.onSetCrosshair(idx, liveCandles[idx].close)
+                }
+            }
+        }
+
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.isEmpty()) {
+                    lastUpMs = event.changes.maxOfOrNull { it.uptimeMillis } ?: prevMoveMs
+                    break
+                }
+
+                val liveCandles = bridge.getCandles()
+                val liveN = liveCandles.size
+                val livePlotW = size.width.toFloat().coerceAtLeast(1f)
+                if (liveN <= 0) break
+
+                if (pressed.size >= 2) {
+                    longPressJob.cancel()
+                    isCrosshairScrub = false
+
+                    val existingA = pinchIdA?.let { id -> pressed.firstOrNull { it.id == id } }
+                    val existingB = pinchIdB?.let { id -> pressed.firstOrNull { it.id == id } }
+                    val pairChanged = !inPinchNow || existingA == null || existingB == null
+
+                    val pA = if (pairChanged) pressed[0] else existingA
+                    val pB = if (pairChanged) pressed[1] else existingB
+                    val centroidX = (pA.position.x + pB.position.x) * 0.5f
+                    val rawSpan = hypot(pB.position.x - pA.position.x, pB.position.y - pA.position.y)
+
+                    if (pairChanged) {
+                        if (rawSpan >= 24f) {
+                            inPinchNow = true
+                            hadMultiTouch = true
+                            movedBeyondSlop = true
+                            pinchIdA = pA.id
+                            pinchIdB = pB.id
+                            pinchStartSpan = rawSpan.coerceAtLeast(32f)
+                            pinchStartVisStart = bridge.viewport.visStart
+                            pinchStartVisCount = bridge.viewport.visCount
+                            pinchFirstBarTime = liveCandles.first().time
+                            pinchStartAnchorFracX = (centroidX / livePlotW).toDouble().coerceIn(0.0, 1.0)
+                            bridge.onSetCrosshair(null, null)
+                        }
+                    } else if (rawSpan >= 20f) {
+                        val (shift, nextFirstT) = resolvePrependShift(liveCandles, pinchFirstBarTime)
+                        pinchStartVisStart += shift
+                        pinchFirstBarTime = nextFirstT
+
+                        val scaleX = (rawSpan / pinchStartSpan).toDouble().coerceIn(0.15, 8.0)
+                        val curAnchorFracX = (centroidX / livePlotW).toDouble().coerceIn(-0.5, 1.5)
+                        bridge.viewport.applyPinchTransform(
+                            startVisStart = pinchStartVisStart,
+                            startVisCount = pinchStartVisCount,
+                            startAnchorFracX = pinchStartAnchorFracX,
+                            curAnchorFracX = curAnchorFracX,
+                            scaleX = scaleX,
+                            candleCount = liveN,
+                        )
+                        bridge.onCheckBackfill(liveN)
+                    }
+                    pressed.forEach { if (it.positionChanged()) it.consume() }
+                    continue
+                }
+
+                if (inPinchNow) {
+                    inPinchNow = false
+                    pinchIdA = null
+                    pinchIdB = null
+                    val rem = pressed[0]
+                    panStartPos = rem.position
+                    panStartVisStart = bridge.viewport.visStart
+                    panFirstBarTime = liveCandles.first().time
+                    prevSinglePos = rem.position
+                    prevMoveMs = rem.uptimeMillis
+                    velX = 0f
+                    if (rem.positionChanged()) rem.consume()
+                    continue
+                }
+
+                val change = pressed[0]
+                val curPos = change.position
+                val distFromDown = hypot(curPos.x - downPos.x, curPos.y - downPos.y)
+                if (!movedBeyondSlop && distFromDown > bridge.touchSlopPx) {
+                    movedBeyondSlop = true
+                    longPressJob.cancel()
+                    panStartPos = curPos
+                    panStartVisStart = bridge.viewport.visStart
+                    panFirstBarTime = liveCandles.first().time
+                    prevSinglePos = curPos
+                    prevMoveMs = change.uptimeMillis
+                    velX = 0f
+                }
+
+                if (isCrosshairScrub) {
+                    val idx = xToBarIdx(curPos.x, livePlotW, liveN)
+                    bridge.onSetCrosshair(idx, liveCandles[idx].close)
+                    if (change.positionChanged()) change.consume()
+                    continue
+                }
+
+                if (movedBeyondSlop) {
+                    val (shift, nextFirstT) = resolvePrependShift(liveCandles, panFirstBarTime)
+                    panStartVisStart += shift
+                    panFirstBarTime = nextFirstT
+
+                    val stepDx = curPos.x - prevSinglePos.x
+                    val nowMs = change.uptimeMillis
+                    val dtMs = nowMs - prevMoveMs
+                    if (dtMs > 0L) {
+                        val instVel = stepDx / (dtMs / 1000f)
+                        velX = velX * 0.6f + instVel * 0.4f
+                        prevMoveMs = nowMs
+                        prevSinglePos = curPos
+                    } else if (stepDx != 0f) {
+                        prevSinglePos = curPos
+                    }
+
+                    bridge.onSetCrosshair(null, null)
+                    bridge.viewport.applyPanFromBaseline(
+                        startVisStart = panStartVisStart,
+                        totalDeltaXPx = curPos.x - panStartPos.x,
+                        plotWidthPx = livePlotW,
+                        candleCount = liveN,
+                    )
+                    bridge.onCheckBackfill(liveN)
+                    if (change.positionChanged()) change.consume()
+                }
+            }
+        } finally {
+            longPressJob.cancel()
+            bridge.gestureActiveRef[0] = false
+        }
+
+        if (movedBeyondSlop && !hadMultiTouch && !isCrosshairScrub) {
+            if ((lastUpMs - prevMoveMs) <= 100L) {
+                bridge.onStartKineticFling(velX)
+            }
+            return@awaitEachGesture
+        }
+
+        if (!movedBeyondSlop && !hadMultiTouch && !isCrosshairScrub) {
+            val isDoubleTap = (lastUpMs - lastTapMs) < 300L &&
+                hypot(downPos.x - lastTapPos.x, downPos.y - lastTapPos.y) < 90f
+
+            if (isDoubleTap) {
+                lastTapMs = -10_000L
+                bridge.haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                bridge.viewport.fitToLatest(bridge.getCandles().size)
+                bridge.onSetCrosshair(null, null)
+                bridge.onClearSelection()
+            } else {
+                lastTapMs = lastUpMs
+                lastTapPos = downPos
+                if (bridge.getCrosshairIdx() != null) {
+                    bridge.onSetCrosshair(null, null)
+                } else {
+                    bridge.onClearSelection()
+                }
             }
         }
     }

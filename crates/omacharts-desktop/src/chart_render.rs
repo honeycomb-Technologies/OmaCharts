@@ -2260,6 +2260,9 @@ fn build_vmc_pane(
 
     let tid_layout = tile.id.clone();
     let tid_wheel = tile.id.clone();
+    let tid_mag = tile.id.clone();
+    let tid_drag = tile.id.clone();
+    let tid_dbl = tile.id.clone();
     let tid_move = tile.id.clone();
     let tid_hover = tile.id.clone();
 
@@ -2302,6 +2305,21 @@ fn build_vmc_pane(
             tx.instant();
             handle_chart_wheel(st, &tid_wheel, ev);
             true
+        })
+        .on_magnify(move |st: &mut AppState, ev, tx: &mut Tx| {
+            tx.instant();
+            handle_chart_zoom(st, &tid_mag, ev.x, (1.0 + ev.delta as f64).clamp(0.75, 1.35));
+            true
+        })
+        .on_drag(move |st: &mut AppState, d: &mut Drag, tx: &mut Tx| {
+            tx.instant();
+            handle_oscillator_drag(st, &tid_drag, d);
+        })
+        .on_double_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+            tx.instant();
+            if let Some(r) = st.runtimes.get_mut(&tid_dbl) {
+                fit_tile_viewport(r);
+            }
         })
         .child(
             canvas(sh)
@@ -3229,7 +3247,7 @@ pub(crate) fn handle_chart_wheel(st: &mut AppState, tile_id: &str, ev: WheelEven
 }
 
 /// Exact TradingView `time-scale.ts::zoom`: pins the candle under `cursor_x` to the sub-pixel!
-fn handle_chart_zoom(st: &mut AppState, tile_id: &str, cursor_x: f32, scale: f64) {
+pub(crate) fn handle_chart_zoom(st: &mut AppState, tile_id: &str, cursor_x: f32, scale: f64) {
     let axis_w = tile_axis_w(st, tile_id);
     if let Some(rt) = st.runtimes.get_mut(tile_id) {
         let plot_w = (rt.main_size[0] - axis_w).max(80.0) as f64;
@@ -3248,6 +3266,57 @@ fn handle_chart_zoom(st: &mut AppState, tile_id: &str, cursor_x: f32, scale: f64
         rt.right_offset = clamp_right_offset(new_ro, rt.candles.len(), vis_count);
     }
     st.maybe_backfill_history(tile_id);
+}
+
+/// Horizontal pan handler for oscillator sub-panes (VMC Cipher B, RSI, MACD, StochRSI, Squeeze,
+/// ATR, ADX, CVD). Shares the tile's time-axis viewport without touching drawings or price bounds.
+pub(crate) fn handle_oscillator_drag(st: &mut AppState, tile_id: &str, d: &mut Drag) {
+    st.workspace.active_tile_id = tile_id.to_string();
+    let axis_w = tile_axis_w(st, tile_id);
+    match d.phase {
+        Phase::Down => {
+            st.open_tool_flyout = None;
+            st.drawing_popover = DrawingPopover::None;
+            if let Some(r) = st.runtimes.get(tile_id) {
+                st.drag_mode = Some(ChartDragMode::Pan {
+                    tile_id: tile_id.to_string(),
+                    start_right_offset: r.right_offset,
+                    bar_spacing: r.bar_spacing.max(MIN_BAR_SPACING),
+                    start_price_range: None,
+                    internal_h: 1.0,
+                    log_scale: false,
+                });
+            }
+        }
+        Phase::Move => {
+            if let Some(ChartDragMode::Pan {
+                tile_id: tid,
+                start_right_offset,
+                bar_spacing,
+                ..
+            }) = st.drag_mode.clone()
+                && tid == tile_id
+            {
+                if let Some(r) = st.runtimes.get_mut(&tid) {
+                    r.hover_main = Some([d.x, -10.0]);
+                    let plot_w = (r.main_size[0] - axis_w).max(80.0) as f64;
+                    let vis_count =
+                        (plot_w / bar_spacing.max(MIN_BAR_SPACING)).max(MIN_VISIBLE_BARS);
+                    r.right_offset = clamp_right_offset(
+                        start_right_offset - (d.dx as f64 / bar_spacing.max(MIN_BAR_SPACING)),
+                        r.candles.len(),
+                        vis_count,
+                    );
+                }
+                st.maybe_backfill_history(&tid);
+            }
+        }
+        Phase::Up => {
+            if let Some(ChartDragMode::Pan { tile_id: tid, .. }) = st.drag_mode.take() {
+                st.maybe_backfill_history(&tid);
+            }
+        }
+    }
 }
 
 fn handle_chart_drag(st: &mut AppState, tile_id: &str, d: &mut Drag, tx: &mut Tx) {

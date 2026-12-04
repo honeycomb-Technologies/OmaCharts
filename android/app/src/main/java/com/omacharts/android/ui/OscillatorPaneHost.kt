@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
@@ -82,10 +84,12 @@ internal fun ColumnScope.OscillatorPanesHost(
     data: ChartBundleDto,
     cfg: IndicatorConfigDto,
     viewport: ChartViewportState,
+    crosshairIdx: Int? = null,
     oscWeight: Float,
     decimals: Int,
     palette: OmaPalette,
     drawCache: ChartDrawCache,
+    gestureBridge: OscillatorGestureBridge? = null,
     onInspectIndicator: (String) -> Unit,
     onUpdateConfig: (IndicatorConfigDto) -> Unit,
 ) {
@@ -97,6 +101,9 @@ internal fun ColumnScope.OscillatorPanesHost(
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = VMC_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("vmc") },
             onClose = { onUpdateConfig(cfg.copy(vmc = cfg.vmc.copy(enabled = false))) },
         ) {
@@ -107,13 +114,16 @@ internal fun ColumnScope.OscillatorPanesHost(
     }
     if (cfg.rsiPane.enabled) {
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
-        val lastRsi = data.rsiPane.rsi.lastOrNull()
+        val shownRsi = crosshairIdx?.let { data.rsiPane.rsi.getOrNull(it) } ?: data.rsiPane.rsi.lastOrNull()
         OscillatorPaneRow(
-            title = "RSI (${cfg.rsiPane.period}) ${lastRsi?.let { "%.1f".format(it) } ?: ""}".trim(),
+            title = "RSI (${cfg.rsiPane.period}) ${shownRsi?.let { "%.1f".format(it) } ?: ""}".trim(),
             palette = palette,
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = RSI_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("rsi") },
             onClose = { onUpdateConfig(cfg.copy(rsiPane = cfg.rsiPane.copy(enabled = false))) },
         ) {
@@ -130,6 +140,9 @@ internal fun ColumnScope.OscillatorPanesHost(
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = SYM_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("macd") },
             onClose = { onUpdateConfig(cfg.copy(macd = cfg.macd.copy(enabled = false))) },
         ) {
@@ -146,6 +159,9 @@ internal fun ColumnScope.OscillatorPanesHost(
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = STOCH_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("stochrsi") },
             onClose = { onUpdateConfig(cfg.copy(stochRsiPane = cfg.stochRsiPane.copy(enabled = false))) },
         ) {
@@ -162,6 +178,9 @@ internal fun ColumnScope.OscillatorPanesHost(
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = SYM_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("squeeze") },
             onClose = { onUpdateConfig(cfg.copy(squeeze = cfg.squeeze.copy(enabled = false))) },
         ) {
@@ -172,13 +191,16 @@ internal fun ColumnScope.OscillatorPanesHost(
     }
     if (cfg.atr.enabled) {
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
-        val lastAtr = data.atr.lastOrNull()
+        val shownAtr = crosshairIdx?.let { data.atr.getOrNull(it) } ?: data.atr.lastOrNull()
         OscillatorPaneRow(
-            title = "ATR (${cfg.atr.period}) ${lastAtr?.let { formatPrice(it, decimals) } ?: ""}".trim(),
+            title = "ATR (${cfg.atr.period}) ${shownAtr?.let { formatPrice(it, decimals) } ?: ""}".trim(),
             palette = palette,
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = HILO_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("atr") },
             onClose = { onUpdateConfig(cfg.copy(atr = cfg.atr.copy(enabled = false))) },
         ) {
@@ -189,13 +211,16 @@ internal fun ColumnScope.OscillatorPanesHost(
     }
     if (cfg.adx.enabled) {
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
-        val lastAdx = data.adx.adx.lastOrNull()
+        val shownAdx = crosshairIdx?.let { data.adx.adx.getOrNull(it) } ?: data.adx.adx.lastOrNull()
         OscillatorPaneRow(
-            title = "ADX (${cfg.adx.period}) ${lastAdx?.let { "%.1f".format(it) } ?: ""}".trim(),
+            title = "ADX (${cfg.adx.period}) ${shownAdx?.let { "%.1f".format(it) } ?: ""}".trim(),
             palette = palette,
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = ADX_AXIS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("adx") },
             onClose = { onUpdateConfig(cfg.copy(adx = cfg.adx.copy(enabled = false))) },
         ) {
@@ -212,6 +237,9 @@ internal fun ColumnScope.OscillatorPanesHost(
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
             axisTicks = PLUS_MINUS_TICKS,
+            viewport = viewport,
+            crosshairIdx = crosshairIdx,
+            gestureBridge = gestureBridge,
             onSettings = { onInspectIndicator("cvd") },
             onClose = { onUpdateConfig(cfg.copy(cvd = cfg.cvd.copy(enabled = false))) },
         ) {
@@ -229,12 +257,15 @@ internal fun OscillatorPaneRow(
     drawCache: ChartDrawCache,
     modifier: Modifier,
     axisTicks: List<OscillatorAxisTick>,
+    viewport: ChartViewportState? = null,
+    crosshairIdx: Int? = null,
+    gestureBridge: OscillatorGestureBridge? = null,
     onSettings: () -> Unit,
     onClose: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     Row(modifier = modifier) {
-        // Left plot column: dedicated non-overlapping header strip ABOVE the plot canvas
+        // Left plot column: dedicated non-overlapping header strip ABOVE the interactive plot canvas
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             Row(
                 modifier = Modifier
@@ -287,7 +318,24 @@ internal fun OscillatorPaneRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clipToBounds(),
+                    .clipToBounds()
+                    .then(if (gestureBridge != null) Modifier.oscillatorCanvasGestures(gestureBridge) else Modifier)
+                    .drawWithContent {
+                        drawContent()
+                        val cxIdx = crosshairIdx
+                        if (cxIdx != null && viewport != null && viewport.visCount > 1e-6) {
+                            val cx = (((cxIdx.toDouble() - viewport.visStart) / viewport.visCount) * size.width).toFloat()
+                            if (cx in 0f..size.width) {
+                                drawLine(
+                                    color = palette.textMuted.copy(alpha = 0.78f),
+                                    start = Offset(cx, 0f),
+                                    end = Offset(cx, size.height),
+                                    strokeWidth = 1.5f,
+                                    pathEffect = ChartDrawCache.DASH_8_6,
+                                )
+                            }
+                        }
+                    },
             ) {
                 content()
             }

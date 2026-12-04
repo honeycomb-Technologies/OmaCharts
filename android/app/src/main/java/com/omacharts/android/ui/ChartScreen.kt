@@ -615,6 +615,8 @@ fun ChartScreen(
         )
     }
 
+    val oscGestureBridge = remember(gestureBridge) { gestureBridge.asOscillatorBridge() }
+
     val toolHint = when {
         activeTool == MobileDrawingTool.CHANNEL && pendingAnchor1 != null && pendingAnchor2 != null -> "Tap 3rd point for channel width"
         activeTool == MobileDrawingTool.CHANNEL && pendingAnchor1 != null -> "Tap 2nd point for baseline"
@@ -861,10 +863,12 @@ fun ChartScreen(
                                     data = data,
                                     cfg = cfg,
                                     viewport = viewport,
+                                    crosshairIdx = crosshairIdx,
                                     oscWeight = oscWeight,
                                     decimals = decimals,
                                     palette = palette,
                                     drawCache = drawCache,
+                                    gestureBridge = oscGestureBridge,
                                     onInspectIndicator = { id ->
                                         inspectIndicatorId = id
                                         showIndicatorsSheet = true
