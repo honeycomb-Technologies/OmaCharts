@@ -1,20 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <rect width="128" height="128" rx="28" fill="#100C16"/>
-  <rect x="4" y="4" width="120" height="120" rx="24" stroke="#332647" stroke-width="3"/>
-  <!-- Stylized Candlesticks -->
-  <line x1="34" y1="36" x2="34" y2="96" stroke="#FB7185" stroke-width="4" stroke-linecap="round"/>
-  <rect x="27" y="54" width="14" height="28" rx="3" fill="#FB7185"/>
-  <line x1="60" y1="28" x2="60" y2="88" stroke="#34D399" stroke-width="4" stroke-linecap="round"/>
-  <rect x="53" y="40" width="14" height="32" rx="3" fill="#34D399"/>
-  <line x1="86" y1="22" x2="86" y2="76" stroke="#34D399" stroke-width="4" stroke-linecap="round"/>
-  <rect x="79" y="30" width="14" height="30" rx="3" fill="#34D399"/>
-  <!-- VRVP right profile hint -->
-  <rect x="98" y="36" width="14" height="6" rx="2" fill="#B198EB" opacity="0.88"/>
-  <rect x="93" y="46" width="19" height="6" rx="2" fill="#D9778A" opacity="0.9"/>
-  <rect x="100" y="56" width="12" height="6" rx="2" fill="#B198EB" opacity="0.75"/>
-  <!-- 50 EMA Red & 200 EMA White sweep -->
-  <path d="M 18 88 C 44 84, 62 66, 110 42" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M 18 100 C 48 98, 76 86, 110 68" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
-  <!-- VMC Lavender Accent Wave -->
-  <path d="M 18 110 Q 42 98 64 110 T 110 106" stroke="#C084FC" stroke-width="3.5" stroke-linecap="round"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="48%" r="65%">
+      <stop offset="0%" stop-color="#241340"/>
+      <stop offset="52%" stop-color="#130B21"/>
+      <stop offset="100%" stop-color="#08050F"/>
+    </radialGradient>
+    <linearGradient id="oma" x1="26" y1="26" x2="102" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2BFFF"/>
+      <stop offset="35%" stop-color="#C084FC"/>
+      <stop offset="75%" stop-color="#9333EA"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
+    </linearGradient>
+    <linearGradient id="pulse" x1="23.2" y1="100.6" x2="99.9" y2="23.7" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="38%" stop-color="#2DD4BF"/>
+      <stop offset="72%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#F8FAFC"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.95"/>
+      <stop offset="40%" stop-color="#C084FC" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#C084FC" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect x="2" y="2" width="124" height="124" rx="26" stroke="#362452" stroke-width="2"/>
+  <path fill="url(#oma)" d="M27.00,27.00L87.49,27.00L83.59,32.35L27.00,32.35Z M27.00,82.06L27.00,32.35L32.35,32.35L32.35,74.97Z M95.65,43.27L101.00,35.94L101.00,95.65L95.65,95.65Z M37.02,95.65L66.67,95.65L66.67,101.00L32.99,101.00Z M72.24,95.65L101.00,95.65L101.00,101.00L72.24,101.00Z M37.41,37.41L66.82,37.41L66.82,42.75L37.41,42.75Z M37.41,68.26L37.41,42.75L42.75,42.75L42.75,61.17Z M85.25,57.54L90.59,50.21L90.59,85.25L85.25,85.25Z M44.87,85.25L90.59,85.25L90.59,90.59L40.84,90.59Z M61.18,32.35L66.82,32.35L66.82,37.41L61.18,37.41Z M61.04,90.59L66.67,90.59L66.67,95.65L61.04,95.65Z M32.35,61.18L37.41,61.18L37.41,66.82L32.35,66.82Z"/>
+  <circle cx="99.90" cy="23.71" r="12.5" fill="url(#halo)"/>
+  <path d="M23.16,100.59 L54.68,58.79 L65.92,70.30 L98.90,25.01"
+        stroke="url(#pulse)" stroke-width="6.4" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="6"/>
+  <circle cx="99.90" cy="23.71" r="4.0" fill="#F8FAFC"/>
 </svg>

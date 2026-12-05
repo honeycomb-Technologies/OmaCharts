@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Authentic Omarchy O with true alpha=0 boolean-subtracted diagonal break -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.40,3.40L17.13,3.40L16.05,4.88L3.40,4.88Z M3.40,15.75L3.40,4.88L4.88,4.88L4.88,13.79Z M19.12,7.96L20.60,5.93L20.60,19.12L19.12,19.12Z M6.24,19.12L12.62,19.12L12.62,20.60L5.13,20.60Z M13.91,19.12L20.60,19.12L20.60,20.60L13.91,20.60Z M6.12,6.12L12.66,6.12L12.66,7.60L6.12,7.60Z M6.12,12.14L6.12,7.60L7.60,7.60L7.60,10.18Z M16.40,11.69L17.88,9.67L17.88,16.40L16.40,16.40Z M8.30,16.40L17.88,16.40L17.88,17.88L7.18,17.88Z M11.10,4.88L12.66,4.88L12.66,6.12L11.10,6.12Z M11.07,17.88L12.62,17.88L12.62,19.12L11.07,19.12Z M4.88,11.22L6.12,11.22L6.12,12.14L5.64,12.78L4.88,12.78Z" />
+    <!-- Ascending OmaCharts breakout pulse line -->
+    <path
+        android:pathData="M2.51,20.50 L9.83,10.79 L12.45,13.46 L20.34,2.64"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.15"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="miter"
+        android:strokeMiterLimit="6" />
+    <!-- Breakout peak dot -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.34,0.99 a1.65,1.65 0 1,0 0,3.30 a1.65,1.65 0 1,0 0,-3.30 Z" />
+</vector>

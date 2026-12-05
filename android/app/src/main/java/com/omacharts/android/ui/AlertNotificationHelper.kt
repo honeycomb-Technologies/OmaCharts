@@ -58,7 +58,6 @@ object AlertNotificationHelper {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         logs.forEachIndexed { idx, log ->
-            val sym = log.marketKey.substringAfter(":")
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(MainActivity.EXTRA_MARKET_KEY, log.marketKey)
@@ -70,17 +69,27 @@ object AlertNotificationHelper {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val title = "$sym (${log.timeframe}) · ${log.alertName.ifBlank { "Alarm" }}"
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_omacharts_launcher)
-                .setContentTitle(title)
-                .setContentText(log.message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(log.message))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .build()
+            val notification = buildAlarmNotification(context, log, pi)
             nm.notify(9100 + ((log.id.hashCode() and 0x3FF) + idx), notification)
         }
+    }
+
+    internal fun buildAlarmNotification(
+        context: Context,
+        log: AlertTriggerLogDto,
+        contentIntent: PendingIntent,
+    ): android.app.Notification {
+        val sym = log.marketKey.substringAfter(":")
+        val title = "$sym (${log.timeframe}) · ${log.alertName.ifBlank { "Alarm" }}"
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_omacharts)
+            .setColor(0xFFC084FC.toInt())
+            .setContentTitle(title)
+            .setContentText(log.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(log.message))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
     }
 }
