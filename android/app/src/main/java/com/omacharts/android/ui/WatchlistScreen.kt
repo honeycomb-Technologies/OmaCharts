@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,7 +123,7 @@ fun WatchlistScreen(
             Text(
                 text = "Watchlist",
                 color = palette.text,
-                fontSize = 21.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
@@ -135,247 +137,325 @@ fun WatchlistScreen(
             }
         }
 
-        // Clean borderless inline search field
-        Row(
+        // Clean borderless inline search field (seamless surface continuation — zero bg seam!)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.surface)
-                .padding(horizontal = 14.dp, vertical = 7.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(palette.surfaceAlt)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                tint = palette.textMuted,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (searchQuery.isEmpty()) {
-                    Text(
-                        text = "Search symbol (BTC, NIGHT, NVDA, SPY, Gold…)",
-                        color = palette.textMuted,
-                        fontSize = 15.sp,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 720.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.surfaceAlt)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search symbol (BTC, NIGHT, NVDA, SPY…)",
+                            color = palette.textMuted,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.text, fontSize = 15.sp),
+                        cursorBrush = SolidColor(palette.accent),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = palette.text, fontSize = 15.5.sp),
-                    cursorBrush = SolidColor(palette.accent),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (searchQuery.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { searchQuery = "" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = "Clear",
-                        tint = palette.textMuted,
-                        modifier = Modifier.size(21.dp),
-                    )
+                if (searchQuery.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { searchQuery = "" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Clear",
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
-        if (searchQuery.trim().length >= 2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (searchQuery.trim().length == 1) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
                 Text(
-                    text = "SYMBOLS (${searchResults.size})",
+                    text = "Type at least 2 characters to search global markets",
                     color = palette.textMuted,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.6.sp,
+                    fontSize = 13.5.sp,
                 )
             }
-            HorizontalDivider(color = palette.border, thickness = 0.5.dp)
-
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(searchResults, key = { it.marketKey }) { m ->
-                    val pinned = widgetKeys.contains(m.marketKey)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenChart(m.marketKey) }
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AssetLogo(
-                            symbolOrKey = m.marketKey,
-                            badgeColorHex = m.badgeColor,
-                            size = 40.dp,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = m.symbol,
-                                color = palette.text,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.5.sp,
-                            )
-                            Text(
-                                text = "${m.displayName.substringBefore("(").trim()} · ${m.provider.uppercase()}",
-                                color = palette.textMuted,
-                                fontSize = 13.sp,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    val next = if (pinned) widgetKeys.filterNot { it == m.marketKey } else widgetKeys + m.marketKey
-                                    widgetKeys = next
-                                    OmaCoreBridge.saveWidgetTokens(context, next)
-                                    val fresh = OmaCoreBridge.loadWidgetTickers(context)
-                                    if (fresh.isNotEmpty()) {
-                                        tickers = fresh
-                                        WatchlistRefreshWorker.saveCachedTickers(context, fresh)
-                                    }
-                                    WatchlistRefreshWorker.triggerImmediate(context, force = true)
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (pinned) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                contentDescription = "Pin to watchlist",
-                                tint = if (pinned) palette.accent else palette.textMuted,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f), thickness = 0.5.dp)
+        } else if (searchQuery.trim().length >= 2) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "SYMBOLS (${searchResults.size})",
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp,
+                    )
                 }
             }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "SYMBOL",
-                    color = palette.textMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.6.sp,
-                )
-                Text(
-                    text = "LAST / 24H CHG",
-                    color = palette.textMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 0.6.sp,
-                )
-            }
             HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(tickers, key = { it.marketKey }) { item ->
-                    val up = item.changePct24h >= 0.0
-                    val deltaCol = if (up) palette.up else palette.down
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenChart(item.marketKey) }
-                            .padding(start = 16.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        AssetLogo(
-                            symbolOrKey = item.marketKey,
-                            badgeColorHex = item.badgeColor,
-                            size = 40.dp,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.symbol,
-                                color = palette.text,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.5.sp,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = item.displayName.substringBefore("(").trim().ifBlank { item.provider.uppercase() },
-                                color = palette.textMuted,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = formatPrice(item.lastPrice, item.priceDecimals),
-                                color = palette.text,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.5.sp,
-                            )
-                            Spacer(Modifier.height(3.dp))
+            if (searchResults.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        text = "No markets matching \"${searchQuery.trim()}\"",
+                        color = palette.textMuted,
+                        fontSize = 14.sp,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    items(searchResults, key = { it.marketKey }) { m ->
+                        val pinned = widgetKeys.contains(m.marketKey)
+                        Column(modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenChart(m.marketKey) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = formatSignedDelta(item.change24h, item.priceDecimals),
-                                    color = palette.textMuted,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 13.sp,
+                                AssetLogo(
+                                    symbolOrKey = m.marketKey,
+                                    badgeColorHex = m.badgeColor,
+                                    size = 38.dp,
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(deltaCol.copy(alpha = 0.16f))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                                ) {
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = formatSignedPct(item.changePct24h),
-                                        color = deltaCol,
-                                        fontFamily = FontFamily.Monospace,
+                                        text = m.symbol,
+                                        color = palette.text,
                                         fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${m.displayName.substringBefore("(").trim()} · ${m.provider.uppercase()}",
+                                        color = palette.textMuted,
                                         fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val next = if (pinned) widgetKeys.filterNot { it == m.marketKey } else widgetKeys + m.marketKey
+                                            widgetKeys = next
+                                            OmaCoreBridge.saveWidgetTokens(context, next)
+                                            val fresh = OmaCoreBridge.loadWidgetTickers(context)
+                                            if (fresh.isNotEmpty()) {
+                                                tickers = fresh
+                                                WatchlistRefreshWorker.saveCachedTickers(context, fresh)
+                                            }
+                                            WatchlistRefreshWorker.triggerImmediate(context, force = true)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = if (pinned) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                        contentDescription = "Pin to watchlist",
+                                        tint = if (pinned) palette.accent else palette.textMuted,
+                                        modifier = Modifier.size(23.dp),
                                     )
                                 }
                             }
-                        }
-                        IconButton(
-                            onClick = {
-                                scope.launch {
-                                    val next = widgetKeys.filterNot { it == item.marketKey }
-                                    widgetKeys = next
-                                    OmaCoreBridge.saveWidgetTokens(context, next)
-                                    val fresh = OmaCoreBridge.loadWidgetTickers(context)
-                                    tickers = fresh
-                                    WatchlistRefreshWorker.saveCachedTickers(context, fresh)
-                                    WatchlistRefreshWorker.triggerImmediate(context, force = true)
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Star,
-                                contentDescription = "Unpin",
-                                tint = palette.accent,
-                                modifier = Modifier.size(23.dp),
+                            HorizontalDivider(
+                                color = palette.border.copy(alpha = 0.5f),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(start = 66.dp),
                             )
                         }
                     }
-                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f), thickness = 0.5.dp)
+                }
+            }
+        } else {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .padding(start = 16.dp, end = 54.dp, top = 9.dp, bottom = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "MARKET",
+                        color = palette.textMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.7.sp,
+                    )
+                    Text(
+                        text = "LAST / 24H",
+                        color = palette.textMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.7.sp,
+                    )
+                }
+            }
+            HorizontalDivider(color = palette.border, thickness = 0.5.dp)
+
+            if (tickers.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Text(
+                        text = if (refreshing) "Loading live markets…" else "Search above to pin markets to your watchlist",
+                        color = palette.textMuted,
+                        fontSize = 14.sp,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    items(tickers, key = { it.marketKey }) { item ->
+                        val up = item.changePct24h >= 0.0
+                        val deltaCol = if (up) palette.up else palette.down
+                        Column(modifier = Modifier.fillMaxWidth().widthIn(max = 720.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenChart(item.marketKey) }
+                                    .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AssetLogo(
+                                    symbolOrKey = item.marketKey,
+                                    badgeColorHex = item.badgeColor,
+                                    size = 38.dp,
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.symbol,
+                                        color = palette.text,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = item.displayName.substringBefore("(").trim().ifBlank { item.provider.uppercase() },
+                                        color = palette.textMuted,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = formatPrice(item.lastPrice, item.priceDecimals),
+                                        color = palette.text,
+                                        style = TNUM_STYLE,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.5.sp,
+                                        maxLines = 1,
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = formatSignedDelta(item.change24h, item.priceDecimals),
+                                            color = palette.textMuted,
+                                            style = TNUM_STYLE,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(deltaCol.copy(alpha = 0.16f))
+                                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                                        ) {
+                                            Text(
+                                                text = formatSignedPct(item.changePct24h),
+                                                color = deltaCol,
+                                                style = TNUM_STYLE,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val next = widgetKeys.filterNot { it == item.marketKey }
+                                            widgetKeys = next
+                                            OmaCoreBridge.saveWidgetTokens(context, next)
+                                            val fresh = OmaCoreBridge.loadWidgetTickers(context)
+                                            tickers = fresh
+                                            WatchlistRefreshWorker.saveCachedTickers(context, fresh)
+                                            WatchlistRefreshWorker.triggerImmediate(context, force = true)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Star,
+                                        contentDescription = "Unpin",
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(21.dp),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                color = palette.border.copy(alpha = 0.5f),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(start = 66.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -137,13 +141,24 @@ fun TimeframePickerSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = 580.dp)
-                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                .widthIn(max = 560.dp)
+                .heightIn(max = 600.dp)
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                .border(0.75.dp, palette.border, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .pointerInput(Unit) {}
-                .padding(vertical = 8.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(top = 8.dp, bottom = 8.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = 4.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(palette.border),
+            )
             // Top bar: "+ Add custom interval..." matching TradingView's interval picker
             Row(
                 modifier = Modifier
@@ -235,8 +250,8 @@ fun TimeframePickerSheet(
                         ) {
                             Text(
                                 text = "Add",
-                                color = Color.White,
-                                fontSize = 13.sp,
+                                color = palette.onAccent,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -474,7 +489,7 @@ private fun IntervalRow(
             Icon(
                 imageVector = if (starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
                 contentDescription = if (starred) "Unpin $tf from toolbar" else "Pin $tf to toolbar",
-                tint = if (starred) Color(0xFFF5B82E) else palette.textMuted.copy(alpha = 0.65f),
+                tint = if (starred) palette.warning else palette.textMuted.copy(alpha = 0.65f),
                 modifier = Modifier.size(23.dp),
             )
         }

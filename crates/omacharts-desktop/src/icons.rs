@@ -517,6 +517,78 @@ pub fn icon_close_sm(col: Color) -> El {
     canvas(sh).size(12.0, 12.0)
 }
 
+/// Crisp 15×15 right-sidebar panel toggle icon (replaces Unicode `»` / `«`).
+pub fn icon_panel_right(col: Color, open: bool) -> El {
+    let mut sh = Shape::new()
+        .stroke_with(
+            vec![[1.5, 2.5], [13.5, 2.5], [13.5, 12.5], [1.5, 12.5]],
+            true,
+            1.25,
+            LineCap::Butt,
+            col,
+        )
+        .line([9.5, 2.5], [9.5, 12.5], 1.2, LineCap::Butt, col);
+    if open {
+        sh = sh.rect([10.0, 3.1, 3.0, 8.8], col.alpha(0.35));
+    }
+    canvas(sh).size(15.0, 15.0)
+}
+
+/// Visual stroke-width & dash-pattern preview for the Floating Drawing Toolbar popovers.
+pub fn icon_line_style(style: omacharts_core::drawings::LineStyleKind, width: f32, col: Color) -> El {
+    let w = width.clamp(1.2, 4.0);
+    let y = 7.0;
+    let sh = match style {
+        omacharts_core::drawings::LineStyleKind::Solid => {
+            Shape::new().line([2.0, y], [26.0, y], w, LineCap::Round, col)
+        }
+        omacharts_core::drawings::LineStyleKind::Dashed => Shape::new()
+            .line([2.0, y], [8.5, y], w, LineCap::Round, col)
+            .line([12.0, y], [18.5, y], w, LineCap::Round, col)
+            .line([22.0, y], [26.0, y], w, LineCap::Round, col),
+        omacharts_core::drawings::LineStyleKind::Dotted => Shape::new()
+            .line([3.0, y], [3.5, y], w, LineCap::Round, col)
+            .line([9.5, y], [10.0, y], w, LineCap::Round, col)
+            .line([16.0, y], [16.5, y], w, LineCap::Round, col)
+            .line([22.5, y], [23.0, y], w, LineCap::Round, col),
+    };
+    canvas(sh).size(28.0, 14.0)
+}
+
+/// Authentic OmaCharts "Omarchy Broken-O + Breakout Pulse" vector brand emblem for the Top Bar.
+pub fn icon_omacharts_brand(col_o: Color, col_pulse: Color, col_peak: Color, size: f32) -> El {
+    let s = size / 24.0;
+    let p = |x: f32, y: f32| -> [f32; 2] { [x * s, y * s] };
+    let polys: &[&[[f32; 2]]] = &[
+        &[[3.4, 3.4], [17.1, 3.4], [16.0, 4.9], [3.4, 4.9]],
+        &[[3.4, 15.8], [3.4, 4.9], [4.9, 4.9], [4.9, 13.8]],
+        &[[19.1, 8.0], [20.6, 5.9], [20.6, 19.1], [19.1, 19.1]],
+        &[[6.2, 19.1], [12.6, 19.1], [12.6, 20.6], [5.1, 20.6]],
+        &[[13.9, 19.1], [20.6, 19.1], [20.6, 20.6], [13.9, 20.6]],
+        &[[6.1, 6.1], [12.7, 6.1], [12.7, 7.6], [6.1, 7.6]],
+        &[[6.1, 12.1], [6.1, 7.6], [7.6, 7.6], [7.6, 10.2]],
+        &[[16.4, 11.7], [17.9, 9.7], [17.9, 16.4], [16.4, 16.4]],
+        &[[8.3, 16.4], [17.9, 16.4], [17.9, 17.9], [7.2, 17.9]],
+        &[[11.1, 4.9], [12.7, 4.9], [12.7, 6.1], [11.1, 6.1]],
+        &[[11.1, 17.9], [12.6, 17.9], [12.6, 19.1], [11.1, 19.1]],
+        &[[4.9, 11.2], [6.1, 11.2], [6.1, 12.1], [5.6, 12.8], [4.9, 12.8]],
+    ];
+    let mut sh = Shape::new();
+    for poly in polys {
+        sh = sh.fill(poly.iter().map(|&[x, y]| p(x, y)).collect::<Vec<_>>(), col_o);
+    }
+    sh = sh.stroke_with(
+        vec![p(2.5, 20.5), p(9.8, 10.8), p(12.5, 13.5), p(20.1, 2.9)],
+        false,
+        2.15 * s,
+        LineCap::Butt,
+        col_pulse,
+    );
+    let r = 1.65 * s;
+    sh = sh.rounded_rect([20.3 * s - r, 2.7 * s - r, r * 2.0, r * 2.0], r, col_peak);
+    canvas(sh).size(size, size)
+}
+
 /// Renders the real official cached brand PNG/SVG via Rune's GPU `ImageCache` when available,
 /// seamlessly falling back to the local vector brand mark while the logo downloads.
 pub fn asset_brand_el(

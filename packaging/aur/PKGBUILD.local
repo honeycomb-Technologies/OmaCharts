@@ -1,7 +1,7 @@
 # Local Arch Linux / Omarchy installer PKGBUILD (used by ./bin/install)
 pkgname=omacharts
-pkgver=0.1.0
-pkgrel=12
+pkgver=0.1.15
+pkgrel=1
 pkgdesc="Free, native GPU-accelerated charting & trading terminal for Omarchy"
 arch=('x86_64' 'aarch64')
 url="https://github.com/honeycomb-Technologies/OmaCharts"

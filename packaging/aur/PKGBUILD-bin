@@ -1,6 +1,6 @@
 # Maintainer: Honeycomb Technologies <https://honeycomb.tech>
 pkgname=omacharts-bin
-pkgver=0.1.0
+pkgver=0.1.15
 pkgrel=1
 pkgdesc="Free, native GPU-accelerated charting & trading terminal for Omarchy (prebuilt binary)"
 arch=('x86_64')

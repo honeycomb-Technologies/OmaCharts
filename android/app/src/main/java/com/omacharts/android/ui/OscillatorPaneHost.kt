@@ -116,7 +116,8 @@ internal fun ColumnScope.OscillatorPanesHost(
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
         val shownRsi = crosshairIdx?.let { data.rsiPane.rsi.getOrNull(it) } ?: data.rsiPane.rsi.lastOrNull()
         OscillatorPaneRow(
-            title = "RSI (${cfg.rsiPane.period}) ${shownRsi?.let { "%.1f".format(it) } ?: ""}".trim(),
+            title = "RSI (${cfg.rsiPane.period})",
+            valueBadge = shownRsi?.let { "%.1f".format(it) },
             palette = palette,
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
@@ -193,7 +194,8 @@ internal fun ColumnScope.OscillatorPanesHost(
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
         val shownAtr = crosshairIdx?.let { data.atr.getOrNull(it) } ?: data.atr.lastOrNull()
         OscillatorPaneRow(
-            title = "ATR (${cfg.atr.period}) ${shownAtr?.let { formatPrice(it, decimals) } ?: ""}".trim(),
+            title = "ATR (${cfg.atr.period})",
+            valueBadge = shownAtr?.let { formatPrice(it, decimals) },
             palette = palette,
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
@@ -213,7 +215,8 @@ internal fun ColumnScope.OscillatorPanesHost(
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
         val shownAdx = crosshairIdx?.let { data.adx.adx.getOrNull(it) } ?: data.adx.adx.lastOrNull()
         OscillatorPaneRow(
-            title = "ADX (${cfg.adx.period}) ${shownAdx?.let { "%.1f".format(it) } ?: ""}".trim(),
+            title = "ADX (${cfg.adx.period})",
+            valueBadge = shownAdx?.let { "%.1f".format(it) },
             palette = palette,
             drawCache = drawCache,
             modifier = Modifier.fillMaxWidth().weight(oscWeight),
@@ -253,6 +256,7 @@ internal fun ColumnScope.OscillatorPanesHost(
 @Composable
 internal fun OscillatorPaneRow(
     title: String,
+    valueBadge: String? = null,
     palette: OmaPalette,
     drawCache: ChartDrawCache,
     modifier: Modifier,
@@ -271,9 +275,9 @@ internal fun OscillatorPaneRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(OSC_HEADER_HEIGHT)
-                    .background(palette.bg)
+                    .background(palette.surface.copy(alpha = 0.52f))
                     .padding(start = 8.dp, end = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -285,6 +289,16 @@ internal fun OscillatorPaneRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (!valueBadge.isNullOrBlank()) {
+                    Text(
+                        text = valueBadge,
+                        color = palette.text,
+                        style = TNUM_STYLE,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .size(width = 34.dp, height = OSC_HEADER_HEIGHT)

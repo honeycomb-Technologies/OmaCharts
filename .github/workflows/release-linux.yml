@@ -6,6 +6,9 @@ on:
       - "v*"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-linux:
     runs-on: ubuntu-latest
@@ -22,7 +25,7 @@ jobs:
         run: cargo build --release --locked -p omacharts-desktop
       - name: Package release tarball
         run: |
-          TAG="${GITHUB_REF_NAME:-v0.1.0}"
+          TAG="${GITHUB_REF_NAME:-v0.1.15}"
           mkdir -p dist
           cp target/release/omacharts dist/
           cp packaging/aur/omacharts.desktop dist/

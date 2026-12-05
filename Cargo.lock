@@ -2526,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "omacharts-core"
-version = "0.1.0"
+version = "0.1.15"
 dependencies = [
  "chrono",
  "dirs",
@@ -2547,7 +2547,7 @@ dependencies = [
 
 [[package]]
 name = "omacharts-desktop"
-version = "0.1.0"
+version = "0.1.15"
 dependencies = [
  "chrono",
  "dirs",
@@ -2563,7 +2563,7 @@ dependencies = [
 
 [[package]]
 name = "omacharts-mobile-ffi"
-version = "0.1.0"
+version = "0.1.15"
 dependencies = [
  "chrono",
  "jni 0.21.1",

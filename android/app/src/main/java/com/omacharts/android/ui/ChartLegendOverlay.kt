@@ -1,5 +1,7 @@
 package com.omacharts.android.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -7,12 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,9 +43,17 @@ internal fun ChartLegendOverlay(
     modifier: Modifier = Modifier,
 ) {
     val cfg = data.indicators
+    val skyCol = if (palette.isLight) Color(0xFF0284C7) else Color(0xFF38BDF8)
+    val bbCol = if (palette.isLight) Color(0xFF7C3AED) else Color(0xFFA78BFA)
+
     Column(
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.bg.copy(alpha = if (palette.isLight) 0.84f else 0.76f))
+            .border(0.5.dp, palette.border.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val inspected = crosshairIdx?.let { activeCandles.getOrNull(it) } ?: lastBar
         if (inspected != null) {
@@ -57,15 +68,15 @@ internal fun ChartLegendOverlay(
                     Text(
                         text = formatBarTimestamp(inspected.time),
                         color = palette.text,
-                        fontFamily = FontFamily.Monospace,
+                        style = TNUM_STYLE,
                         fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 } else if (isWideUnfolded) {
                     Text(
                         text = "$symbol · $timeframe",
                         color = palette.text,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -98,7 +109,7 @@ internal fun ChartLegendOverlay(
                         Text(
                             text = "EMA${ema.period} ${v?.let { formatPrice(it, decimals) } ?: ""}",
                             color = c,
-                            fontFamily = FontFamily.Monospace,
+                            style = TNUM_STYLE,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -106,19 +117,19 @@ internal fun ChartLegendOverlay(
                 }
             }
             if (cfg.smas.any { it.visible }) {
-                LegendTextLink("SMA", Color(0xFFF59E0B)) { onInspectIndicator("sma") }
+                LegendTextLink("SMA", palette.warning) { onInspectIndicator("sma") }
             }
             if (cfg.vrvp.enabled) {
                 val srcTag = if (dynamicVrvp?.usedGlobalVolume == true) "GLB" else "NAT"
                 val layoutTag = if (cfg.vrvp.rowsLayout == "ticks-per-row") "${cfg.vrvp.ticksPerRow}T" else "${cfg.vrvp.rowCount}"
                 LegendTextLink("VRVP $layoutTag $srcTag", palette.textMuted) { onInspectIndicator("vrvp") }
             }
-            if (cfg.bollinger.enabled) LegendTextLink("BB ${cfg.bollinger.period}", Color(0xFFA78BFA)) { onInspectIndicator("bollinger") }
-            if (cfg.vwap.enabled) LegendTextLink("VWAP", Color(0xFFF59E0B)) { onInspectIndicator("vwap") }
+            if (cfg.bollinger.enabled) LegendTextLink("BB ${cfg.bollinger.period}", bbCol) { onInspectIndicator("bollinger") }
+            if (cfg.vwap.enabled) LegendTextLink("VWAP", palette.warning) { onInspectIndicator("vwap") }
             if (cfg.supertrend.enabled) LegendTextLink("Supertrend", palette.up) { onInspectIndicator("supertrend") }
-            if (cfg.ichimoku.enabled) LegendTextLink("Ichimoku", Color(0xFF38BDF8)) { onInspectIndicator("ichimoku") }
+            if (cfg.ichimoku.enabled) LegendTextLink("Ichimoku", skyCol) { onInspectIndicator("ichimoku") }
             if (cfg.psar.enabled) LegendTextLink("SAR", palette.up) { onInspectIndicator("psar") }
-            if (cfg.keltner.enabled) LegendTextLink("KC", Color(0xFF38BDF8)) { onInspectIndicator("keltner") }
+            if (cfg.keltner.enabled) LegendTextLink("KC", skyCol) { onInspectIndicator("keltner") }
             if (loadingHistory) LegendTextLink("Loading history…", palette.accent) {}
         }
     }
@@ -127,8 +138,8 @@ internal fun ChartLegendOverlay(
 @Composable
 private fun OhlcItem(label: String, value: String, labelCol: Color, valCol: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = labelCol, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp)
-        Text(value, color = valCol, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = labelCol, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(value, color = valCol, style = TNUM_STYLE, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -137,7 +148,7 @@ private fun LegendTextLink(text: String, color: Color, onClick: () -> Unit) {
     Text(
         text = text,
         color = color,
-        fontFamily = FontFamily.Monospace,
+        style = TNUM_STYLE,
         fontSize = 11.5.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier

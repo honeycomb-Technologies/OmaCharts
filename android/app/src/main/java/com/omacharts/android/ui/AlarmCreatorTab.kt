@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omacharts.android.data.DrawingDto
@@ -130,6 +132,7 @@ internal fun ColumnScope.AlarmCreatorTab(
     }
     var noteText by remember { mutableStateOf("") }
     var webhookText by remember { mutableStateOf("") }
+    var submitError by remember(seed, targetTab) { mutableStateOf<String?>(null) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = palette.accent,
@@ -161,12 +164,47 @@ internal fun ColumnScope.AlarmCreatorTab(
                     onValueChange = {
                         userEditedPrice = true
                         priceText = it
+                        submitError = null
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     label = { Text("Target Price", color = palette.textMuted, fontSize = 11.5.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = fieldColors,
                 )
+                val parsedTarget = priceText.trim().replace(",", "").toDoubleOrNull()
+                if (parsedTarget != null && parsedTarget.isFinite() && parsedTarget > 0.0 && currentPrice > 0.0) {
+                    val deltaPct = ((parsedTarget - currentPrice) / currentPrice) * 100.0
+                    val dirLabel = when {
+                        deltaPct > 0.005 -> "+%.2f%% above current".format(deltaPct)
+                        deltaPct < -0.005 -> "%.2f%% below current".format(deltaPct)
+                        else -> "At current price"
+                    }
+                    val dirColor = when {
+                        deltaPct > 0.005 -> palette.up
+                        deltaPct < -0.005 -> palette.down
+                        else -> palette.textMuted
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = dirLabel,
+                            color = dirColor,
+                            style = TNUM_STYLE,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "Last ${formatPrice(currentPrice, decimals)}",
+                            color = palette.textMuted,
+                            style = TNUM_STYLE,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
             }
             MobileAlarmTargetTab.DRAWING -> {
                 if (alertableDrawings.isEmpty()) {
@@ -330,6 +368,7 @@ internal fun ColumnScope.AlarmCreatorTab(
                             value = oscThreshold,
                             onValueChange = { oscThreshold = it },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             label = { Text("Threshold", color = palette.textMuted, fontSize = 11.5.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = fieldColors,
@@ -346,6 +385,7 @@ internal fun ColumnScope.AlarmCreatorTab(
                             value = oscThreshold,
                             onValueChange = { oscThreshold = it },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             label = { Text("RSI(${indicators.rsiPane.period}) Threshold", color = palette.textMuted, fontSize = 11.5.sp) },
                             modifier = Modifier.fillMaxWidth(),
                             colors = fieldColors,
@@ -438,6 +478,15 @@ internal fun ColumnScope.AlarmCreatorTab(
         )
     }
 
+    if (submitError != null) {
+        Text(
+            text = submitError!!,
+            color = palette.down,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+
     Button(
         onClick = {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -448,8 +497,12 @@ internal fun ColumnScope.AlarmCreatorTab(
             var legacyPrice = currentPrice
             val targetObj = when (targetTab) {
                 MobileAlarmTargetTab.PRICE -> {
-                    val p = priceText.trim().replace(",", "").toDoubleOrNull() ?: return@Button
-                    if (!p.isFinite() || p <= 0.0) return@Button
+                    val p = priceText.trim().replace(",", "").toDoubleOrNull()
+                    if (p == null || !p.isFinite() || p <= 0.0) {
+                        submitError = "Enter a valid positive target price"
+                        return@Button
+                    }
+                    submitError = null
                     legacyPrice = p
                     buildJsonObject {
                         put("kind", "price")
@@ -458,7 +511,12 @@ internal fun ColumnScope.AlarmCreatorTab(
                     }
                 }
                 MobileAlarmTargetTab.DRAWING -> {
-                    val drw = selectedDrawing ?: return@Button
+                    val drw = selectedDrawing
+                    if (drw == null) {
+                        submitError = "Draw and select a line or shape on the chart first"
+                        return@Button
+                    }
+                    submitError = null
                     buildJsonObject {
                         put("kind", "drawing")
                         put("drawing_id", drw.id)
@@ -540,15 +598,15 @@ internal fun ColumnScope.AlarmCreatorTab(
             )
             onCreateAlert(alert)
         },
-        modifier = Modifier.fillMaxWidth().height(44.dp),
-        shape = RoundedCornerShape(7.dp),
+        modifier = Modifier.fillMaxWidth().height(46.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
     ) {
         Text(
             text = "Create Alarm",
-            color = if (palette.isLight) Color.White else palette.bg,
+            color = palette.onAccent,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 13.5.sp,
+            fontSize = 14.sp,
         )
     }
 }

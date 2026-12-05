@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.CandlestickChart
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.CandlestickChart
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.HorizontalDivider
@@ -36,8 +41,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,8 +93,7 @@ class MainActivity : ComponentActivity() {
                 controller.isAppearanceLightNavigationBars = palette.isLight
             }
 
-            fun cycleTheme() {
-                val next = themePreset.next()
+            fun selectTheme(next: OmaThemePreset) {
                 themePreset = next
                 prefs.edit().putString(KEY_THEME_PRESET, next.key).apply()
             }
@@ -141,7 +149,7 @@ class MainActivity : ComponentActivity() {
                         TAB_MENU -> MenuScreen(
                             palette = palette,
                             incomingPairUri = incomingPairUri,
-                            onCycleTheme = { cycleTheme() },
+                            onSelectTheme = { selectTheme(it) },
                             onOpenMarket = { key ->
                                 selectMarket(key)
                                 selectTab(TAB_CHART)
@@ -207,42 +215,67 @@ private fun SleekBottomTabBar(
     palette: OmaPalette,
     onSelect: (Int) -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.surface)
             .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .widthIn(max = 520.dp)
+                .height(62.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SleekTabItem(
                 label = "Watchlist",
-                icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                icon = if (selectedTab == MainActivity.TAB_WATCHLIST) {
+                    Icons.AutoMirrored.Filled.FormatListBulleted
+                } else {
+                    Icons.AutoMirrored.Outlined.FormatListBulleted
+                },
                 selected = selectedTab == MainActivity.TAB_WATCHLIST,
                 palette = palette,
                 modifier = Modifier.weight(1f),
-                onClick = { onSelect(MainActivity.TAB_WATCHLIST) },
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(MainActivity.TAB_WATCHLIST)
+                },
             )
             SleekTabItem(
                 label = "Chart",
-                icon = Icons.Outlined.CandlestickChart,
+                icon = if (selectedTab == MainActivity.TAB_CHART) {
+                    Icons.Filled.CandlestickChart
+                } else {
+                    Icons.Outlined.CandlestickChart
+                },
                 selected = selectedTab == MainActivity.TAB_CHART,
                 palette = palette,
                 modifier = Modifier.weight(1f),
-                onClick = { onSelect(MainActivity.TAB_CHART) },
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(MainActivity.TAB_CHART)
+                },
             )
             SleekTabItem(
                 label = "Menu",
-                icon = Icons.Outlined.Menu,
+                icon = if (selectedTab == MainActivity.TAB_MENU) {
+                    Icons.Filled.Menu
+                } else {
+                    Icons.Outlined.Menu
+                },
                 selected = selectedTab == MainActivity.TAB_MENU,
                 palette = palette,
                 modifier = Modifier.weight(1f),
-                onClick = { onSelect(MainActivity.TAB_MENU) },
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(MainActivity.TAB_MENU)
+                },
             )
         }
     }
@@ -260,26 +293,31 @@ private fun SleekTabItem(
     val tint = if (selected) palette.accent else palette.textMuted
     Column(
         modifier = modifier
-            .height(60.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
+            .height(62.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(26.dp),
-        )
-        Spacer(Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(if (selected) palette.accentSoft else Color.Transparent)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp),
+            )
+        }
+        Spacer(Modifier.height(2.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 12.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
     }

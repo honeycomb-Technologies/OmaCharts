@@ -35,6 +35,7 @@ pub struct OmaTheme {
     pub corner_radius: f32,
     pub source_label: String,
     pub last_mtime: Option<SystemTime>,
+    pub last_sig: Option<(PathBuf, u64, u64)>,
 }
 
 pub fn hex_color(s: &str, fallback: Color) -> Color {
@@ -55,12 +56,47 @@ pub fn c(s: &str) -> Color {
     hex_color(s, Color::WHITE)
 }
 
+/// WCAG 2.1 contrast-ratio foreground ink selector (guarantees crisp legibility on any badge/pill).
 pub fn contrast_fg(bg: Color) -> Color {
-    if bg.luminance() > 0.38 {
-        c("#111116")
-    } else {
-        c("#F8FAFC")
+    let l_bg = bg.luminance().clamp(0.0, 1.0);
+    let dark = c("#0D0B14");
+    let light = c("#F8FAFC");
+    let c_dark = (l_bg + 0.05) / (dark.luminance() + 0.05);
+    let c_light = (light.luminance() + 0.05) / (l_bg + 0.05);
+    if c_dark >= c_light { dark } else { light }
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
     }
+    h
+}
+
+fn file_signature(path: &PathBuf) -> Option<(PathBuf, u64, u64)> {
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+    let bytes = std::fs::read(&canon).ok()?;
+    Some((canon, bytes.len() as u64, fnv1a_64(&bytes)))
+}
+
+/// Returns live `(background, accent)` swatches from Omarchy's active `colors.toml` for the Theme modal.
+pub fn live_omarchy_swatches() -> (Color, Color) {
+    if let Some(path) = find_omarchy_colors_path()
+        && let Ok(raw) = std::fs::read_to_string(&path)
+        && let Ok(table) = raw.parse::<toml::Table>()
+    {
+        let pick = |k: &str| table.get(k).and_then(|v| v.as_str()).and_then(|s| parse_hex(s.trim()));
+        let bg = pick("background").unwrap_or_else(|| c("#14101D"));
+        let acc = pick("accent")
+            .or_else(|| pick("bright_magenta"))
+            .or_else(|| pick("magenta"))
+            .or_else(|| pick("color5"))
+            .unwrap_or_else(|| c("#C084FC"));
+        return (bg, acc);
+    }
+    (c("#14101D"), c("#C084FC"))
 }
 
 pub fn color_to_hex6(col: Color) -> String {
@@ -164,6 +200,7 @@ impl OmaTheme {
             corner_radius: 6.0,
             source_label: "Classic Dark".into(),
             last_mtime: None,
+            last_sig: None,
         }
     }
 
@@ -196,6 +233,7 @@ impl OmaTheme {
             corner_radius: 6.0,
             source_label: "Classic Light".into(),
             last_mtime: None,
+            last_sig: None,
         }
     }
 
@@ -228,6 +266,7 @@ impl OmaTheme {
             corner_radius: 7.0,
             source_label: "Lavender Plum".into(),
             last_mtime: None,
+            last_sig: None,
         }
     }
 
@@ -260,8 +299,8 @@ impl OmaTheme {
         let Some(path) = find_omarchy_colors_path() else {
             return false;
         };
-        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        if mtime != self.last_mtime && mtime.is_some() {
+        let sig = file_signature(&path);
+        if sig.is_some() && sig != self.last_sig {
             *self = Self::from_config(cfg);
             return true;
         }
@@ -270,6 +309,7 @@ impl OmaTheme {
 
     fn apply_omarchy_file(&mut self, path: &PathBuf) {
         self.last_mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        self.last_sig = file_signature(path);
         let Ok(raw) = std::fs::read_to_string(path) else {
             return;
         };
@@ -279,30 +319,38 @@ impl OmaTheme {
         let pick_str = |key: &str| -> Option<&str> { table.get(key).and_then(|v| v.as_str()) };
         let pick = |key: &str| -> Option<Color> { pick_str(key).and_then(|s| parse_hex(s.trim())) };
 
-        let bg = pick("background").unwrap_or(self.bg);
+        let bg = pick("darker_background")
+            .or_else(|| pick("background"))
+            .unwrap_or(self.bg);
+        let base_bg = pick("background").unwrap_or(bg);
         let mode_light = pick_str("mode")
             .map(|m| m.eq_ignore_ascii_case("light"))
-            .unwrap_or_else(|| bg.luminance() > 0.42);
+            .unwrap_or_else(|| base_bg.luminance() > 0.42);
 
         if mode_light {
             *self = Self::classic_light();
             self.last_mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            self.bg = bg;
+            self.last_sig = file_signature(path);
+            self.bg = base_bg;
             self.surface = pick("dark_background")
                 .or_else(|| pick("selection"))
-                .unwrap_or_else(|| bg.mix(Color::BLACK, 0.035));
-            self.surface_alt = bg.mix(Color::BLACK, 0.065);
-            self.elevated = bg.mix(Color::BLACK, 0.10);
-            self.border = bg.mix(Color::BLACK, 0.15);
-            self.border_strong = bg.mix(Color::BLACK, 0.28);
-            self.grid = bg.mix(Color::BLACK, 0.055);
+                .unwrap_or_else(|| base_bg.mix(Color::BLACK, 0.035));
+            self.surface_alt = base_bg.mix(Color::BLACK, 0.065);
+            self.elevated = base_bg.mix(Color::BLACK, 0.10);
+            self.border = base_bg.mix(Color::BLACK, 0.15);
+            self.border_strong = base_bg.mix(Color::BLACK, 0.28);
+            self.grid = base_bg.mix(Color::BLACK, 0.055);
         } else {
             self.is_light = false;
             self.bg = bg;
             let light_bg = pick("lighter_background")
                 .or_else(|| pick("selection"))
-                .unwrap_or_else(|| bg.mix(Color::WHITE, 0.06));
-            self.surface = bg.mix(light_bg, 0.55);
+                .unwrap_or_else(|| base_bg.mix(Color::WHITE, 0.06));
+            self.surface = if bg != base_bg {
+                base_bg
+            } else {
+                base_bg.mix(light_bg, 0.52)
+            };
             self.surface_alt = light_bg;
             self.elevated = light_bg.mix(Color::WHITE, 0.06);
             self.border = light_bg.mix(Color::WHITE, 0.12);
@@ -316,13 +364,18 @@ impl OmaTheme {
             self.text_dim = pick("muted").unwrap_or_else(|| fg.mix(self.bg, 0.55));
         }
 
-        // Honor Omarchy v4 accent / magenta / color5 natively
-        if let Some(acc) = pick("accent")
+        // Honor Omarchy v4/v3 accent / magenta / color5 natively while guaranteeing AA readability
+        if let Some(mut acc) = pick("accent")
             .or_else(|| pick("bright_magenta"))
             .or_else(|| pick("magenta"))
             .or_else(|| pick("color5"))
             .or_else(|| pick("color4"))
         {
+            if !self.is_light && acc.luminance() < 0.16 {
+                acc = acc.mix(Color::WHITE, 0.32);
+            } else if self.is_light && acc.luminance() > 0.52 {
+                acc = acc.mix(Color::BLACK, 0.32);
+            }
             self.accent = acc;
             self.accent_soft = acc.alpha(if self.is_light { 0.14 } else { 0.22 });
             self.accent_fg = contrast_fg(acc);

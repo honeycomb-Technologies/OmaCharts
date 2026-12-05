@@ -2005,6 +2005,10 @@ impl AppState {
         if now - self.last_theme_poll >= 1.0 {
             self.last_theme_poll = now;
             if self.theme.poll_reload(&self.workspace.theme) {
+                self.theme_bg_input = TextEdit::new(color_to_hex6(self.theme.bg));
+                self.theme_accent_input = TextEdit::new(self.theme.accent_hex.clone());
+                self.theme_bull_input = TextEdit::new(color_to_hex6(self.theme.bull));
+                self.theme_bear_input = TextEdit::new(color_to_hex6(self.theme.bear));
                 dirty = true;
             }
         }
@@ -2617,6 +2621,8 @@ pub fn seed_demo_scene(s: &mut AppState) {
     s.workspace.tiles[0].market_key = "strike:NIGHT-USD".into();
     s.workspace.tiles[0].timeframe = "3m".into();
     s.workspace.tiles[0].strike_price_type = StrikePriceType::Mark;
+    s.workspace.tiles[0].candle_style = CandleStyle::Candles;
+    s.workspace.tiles[0].log_scale = false;
     s.workspace.show_watchlist = true;
 
     let now = 1_795_950_000i64;

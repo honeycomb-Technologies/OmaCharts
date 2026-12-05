@@ -16,6 +16,7 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,13 +34,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FlashOff
 import androidx.compose.material.icons.outlined.FlashOn
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
@@ -218,13 +222,13 @@ fun SyncScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.surface)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
@@ -232,22 +236,22 @@ fun SyncScreen(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "Back",
                     tint = palette.text,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "Desktop Sync",
                 color = palette.text,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
             if (scanning && hasCameraPerm && boundCamera?.cameraInfo?.hasFlashUnit() == true) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable {
                             val next = !torchOn
                             torchOn = next
@@ -259,21 +263,28 @@ fun SyncScreen(
                         imageVector = if (torchOn) Icons.Outlined.FlashOn else Icons.Outlined.FlashOff,
                         contentDescription = "Flashlight",
                         tint = if (torchOn) palette.accent else palette.textMuted,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
         }
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
             when {
                 syncing -> {
                     Spacer(Modifier.height(36.dp))
@@ -354,9 +365,9 @@ fun SyncScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = palette.accent,
-                                        contentColor = if (palette.isLight) Color.White else palette.bg,
+                                        contentColor = palette.onAccent,
                                     ),
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                 ) {
                                     Text(
                                         text = if (permRequestedOnce) "Open App Settings" else "Allow Camera",
@@ -374,13 +385,14 @@ fun SyncScreen(
                                 scanning = false
                                 torchOn = false
                             },
-                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, palette.border),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .widthIn(max = 360.dp)
-                                .height(42.dp),
+                                .height(44.dp),
                         ) {
-                            Text("Cancel", color = palette.textMuted, fontSize = 13.5.sp)
+                            Text("Cancel", color = palette.textMuted, fontSize = 14.sp)
                         }
                     }
                 }
@@ -412,37 +424,40 @@ fun SyncScreen(
                         onClick = { executeSync(pairedUri) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
-                            contentColor = if (palette.isLight) Color.White else palette.bg,
+                            contentColor = palette.onAccent,
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 360.dp)
-                            .height(44.dp),
+                            .height(46.dp),
                     ) {
                         Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Sync Now", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Sync Now", fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
                     }
                     OutlinedButton(
                         onClick = { scanning = true },
-                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.border),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = 360.dp)
-                            .height(44.dp),
+                            .height(46.dp),
                     ) {
                         Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, tint = palette.text, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Scan QR Code", color = palette.text, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Text("Scan QR Code", color = palette.text, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
                     }
                 }
+            }
             }
         }
 
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
         // Status footer
+        val isUnpairedIdle = statusOk && pairedUri.isBlank() && lastSyncSec == 0L
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -451,9 +466,17 @@ fun SyncScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (statusOk) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                imageVector = when {
+                    !statusOk -> Icons.Outlined.ErrorOutline
+                    isUnpairedIdle -> Icons.Outlined.Info
+                    else -> Icons.Outlined.CheckCircle
+                },
                 contentDescription = null,
-                tint = if (statusOk) palette.up else palette.down,
+                tint = when {
+                    !statusOk -> palette.down
+                    isUnpairedIdle -> palette.textMuted
+                    else -> palette.up
+                },
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(10.dp))

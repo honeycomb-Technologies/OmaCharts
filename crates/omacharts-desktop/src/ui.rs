@@ -1,15 +1,15 @@
 use crate::chart_render::{chart_tile_view, qr_code_view};
 use crate::icons::{
     asset_brand_el, brightness_bar_el, color_wheel_el, icon_bell, icon_chevron_v, icon_clone,
-    icon_close_sm, icon_corner_caret, icon_eye, icon_gear, icon_lock, icon_magnet, icon_pause,
-    icon_play, icon_plus, icon_redo, icon_search, icon_star, icon_stay_drawing, icon_trash,
-    icon_undo, tool_icon,
+    icon_close_sm, icon_corner_caret, icon_eye, icon_gear, icon_line_style, icon_lock, icon_magnet,
+    icon_omacharts_brand, icon_panel_right, icon_pause, icon_play, icon_plus, icon_redo,
+    icon_search, icon_star, icon_stay_drawing, icon_trash, icon_undo, tool_icon,
 };
 use crate::state::{
     ActiveModal, AlertDraftTab, AlertIndicatorKind, AlertModalTab, AppState, ChartDragMode,
     DrawingPopover, IndicatorTab, ToolGroup, WatchlistTab, fit_tile_viewport,
 };
-use crate::theme::{OmaTheme, c, hex_color, hsv_to_hex};
+use crate::theme::{OmaTheme, c, hex_color, hsv_to_hex, live_omarchy_swatches};
 use omacharts_core::alerts::{
     AlertCrossingCondition, AlertFrequency, AlertSoundKind, AlertStatus, DrawingAlertSubTarget,
     VmcOscMetric, VmcSignalAlertKind, VrvpAlertLevel, default_sub_target_for_drawing,
@@ -55,7 +55,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(el().key("rail-sep").w(1.0).h_full().fill(t.border))
                 .child(chart_grid(s, cx))
                 .child(watchlist_panel(s, cx)),
-        );
+        )
+        .child(el().key("bot-sep").w_full().h(1.0).fill(t.border))
+        .child(bottom_status_bar(s));
 
     // TradingView Condensed Floating Selected-Drawing Edit Toolbar + Popout Color Wheel / Width / Style
     if s.modal == ActiveModal::None
@@ -92,18 +94,28 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .absolute(58.0, tip_y.clamp(46.0, 820.0))
                 .px(9.0)
                 .py(5.0)
-                .radius(4.0)
+                .radius(5.0)
                 .fill(t.elevated)
                 .border(1.0, t.border_strong)
+                .shadow(4.0, 12.0, Color::BLACK.alpha(0.35))
                 .child(tip_row),
         );
     }
 
-    // TradingView Grouped Left-Rail Flyout Sub-Menu
+    // TradingView Grouped Left-Rail Flyout Sub-Menu with click-away scrim
     if s.modal == ActiveModal::None
         && let Some((group, fly_y)) = s.open_tool_flyout
     {
-        root = root.child(tool_flyout_menu(s, group, fly_y));
+        root = root.child(
+            el()
+                .key("tool-flyout-scrim")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .on_background_press_tx(|st: &mut AppState, tx: &mut Tx| {
+                    tx.instant();
+                    st.open_tool_flyout = None;
+                })
+                .child(tool_flyout_menu(s, group, fly_y).on_background_press(|_: &mut AppState| {})),
+        );
     }
 
     // Popovers & Modals layered over the workspace
@@ -153,28 +165,29 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
     let compact = win_w < 1180.0;
     let ultra_compact = win_w < 960.0;
 
-    // Brand mark + live status dot
+    // Brand mark (authentic Omarchy Broken-O + Breakout Pulse) + live status dot
     let mut brand = row()
-        .gap(if compact { 5.0 } else { 6.0 })
+        .gap(if compact { 6.0 } else { 7.0 })
         .center_y()
         .px(4.0)
         .child(
             el()
-                .size(20.0, 20.0)
-                .radius(5.0)
-                .fill(t.accent)
+                .size(24.0, 24.0)
+                .radius(6.0)
+                .continuous_corners()
+                .fill(if t.is_light { c("#140D22") } else { t.bg })
+                .border(1.0, t.accent.alpha(0.45))
                 .center()
-                .child(text("O").font(TextStyle::new(11.5, 800.0)).color(t.accent_fg)),
+                .child(icon_omacharts_brand(
+                    c("#C084FC"),
+                    c("#2DD4BF"),
+                    c("#F8FAFC"),
+                    17.0,
+                )),
         );
     if !ultra_compact {
         brand = brand.child(text("OmaCharts").font(TextStyle::new(12.5, 700.0)).color(t.text));
     }
-    brand = brand.child(
-        el()
-            .size(7.0, 7.0)
-            .radius(3.5)
-            .fill(if s.ws_connected { t.bull } else { t.warn }),
-    );
 
     // Symbol trigger button (Ctrl+K) — clean borderless TradingView style with authentic brand icon
     let sym_btn = row()
@@ -284,33 +297,28 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
     // Candle Style switcher (Candles / Heikin Ashi / Hollow / Line)
     let cs_open = s.modal == ActiveModal::CandleStyleMenu;
     let cs_label = match active.candle_style {
-        CandleStyle::Candles => "Candles ▾",
-        CandleStyle::HeikinAshi => "HA ▾",
-        CandleStyle::Hollow => "Hollow ▾",
-        CandleStyle::Line => "Line ▾",
+        CandleStyle::Candles => "Candles",
+        CandleStyle::HeikinAshi => "HA",
+        CandleStyle::Hollow => "Hollow",
+        CandleStyle::Line => "Line",
     };
-    let candle_btn = el()
+    let cs_active = cs_open || active.candle_style != CandleStyle::Candles;
+    let candle_btn = row()
         .key("btn-candle-style")
-        .h(26.0)
+        .h(28.0)
         .px(7.0)
-        .center()
+        .gap(4.0)
+        .center_y()
         .radius(4.0)
-        .fill(if cs_open || active.candle_style == CandleStyle::HeikinAshi {
-            t.accent_soft
-        } else {
-            Color::TRANSPARENT
-        })
+        .fill(if cs_active { t.accent_soft } else { Color::TRANSPARENT })
         .hover_fill(t.surface_alt)
         .cursor(Cursor::Pointer)
         .child(
             text(cs_label)
-                .font(TextStyle::new(10.5, 600.0))
-                .color(if cs_open || active.candle_style == CandleStyle::HeikinAshi {
-                    t.accent
-                } else {
-                    t.text_muted
-                }),
+                .font(TextStyle::new(11.0, 600.0))
+                .color(if cs_active { t.accent } else { t.text_muted }),
         )
+        .child(icon_chevron_v(if cs_active { t.accent } else { t.text_dim }, cs_open))
         .on_press(|st: &mut AppState| {
             st.modal = if st.modal == ActiveModal::CandleStyleMenu {
                 ActiveModal::None
@@ -485,8 +493,9 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
             let armed_cnt = s.active_alert_count();
             let unread = s.unread_alert_count;
             let open = s.modal == ActiveModal::AlertsModal;
+            let warn_ink = if t.is_light { c("#B45309") } else { c("#F59E0B") };
             let bell_col = if unread > 0 {
-                c("#F59E0B")
+                warn_ink
             } else if open || armed_cnt > 0 {
                 t.accent
             } else {
@@ -500,7 +509,7 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
                 inner = inner.child(
                     text(unread.to_string())
                         .font(TextStyle::new(9.5, 700.0).mono())
-                        .color(c("#F59E0B")),
+                        .color(warn_ink),
                 );
             } else if armed_cnt > 0 {
                 inner = inner.child(
@@ -517,7 +526,7 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
             }
             el()
                 .key("btn-alerts")
-                .h(26.0)
+                .h(28.0)
                 .px(7.0)
                 .center()
                 .radius(4.0)
@@ -547,7 +556,7 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
         .child(
             el()
                 .key("btn-theme")
-                .h(26.0)
+                .h(28.0)
                 .px(7.0)
                 .center()
                 .radius(4.0)
@@ -576,7 +585,7 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
         .child(
             el()
                 .key("btn-sync")
-                .h(26.0)
+                .h(28.0)
                 .px(7.0)
                 .center()
                 .radius(4.0)
@@ -589,8 +598,8 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
                 .cursor(Cursor::Pointer)
                 .child(
                     text("Sync")
-                        .font(TextStyle::new(10.5, 600.0))
-                        .color(t.accent),
+                        .font(TextStyle::new(10.5, if s.modal == ActiveModal::SyncModal { 600.0 } else { 500.0 }))
+                        .color(if s.modal == ActiveModal::SyncModal { t.accent } else { t.text_muted }),
                 )
                 .on_press(|st: &mut AppState| {
                     st.modal = if st.modal == ActiveModal::SyncModal {
@@ -603,18 +612,17 @@ fn top_bar(s: &AppState, cx: &Cx<AppState>) -> El {
         .child(
             el()
                 .key("btn-wl-toggle")
-                .h(26.0)
-                .w(26.0)
+                .h(28.0)
+                .w(28.0)
                 .center()
                 .radius(4.0)
-                .fill(Color::TRANSPARENT)
+                .fill(if s.workspace.show_watchlist { t.accent_soft } else { Color::TRANSPARENT })
                 .hover_fill(t.surface_alt)
                 .cursor(Cursor::Pointer)
-                .child(
-                    text(if s.workspace.show_watchlist { "»" } else { "«" })
-                        .font(TextStyle::new(13.0, 600.0))
-                        .color(t.text_muted),
-                )
+                .child(icon_panel_right(
+                    if s.workspace.show_watchlist { t.accent } else { t.text_muted },
+                    s.workspace.show_watchlist,
+                ))
                 .on_press(|st: &mut AppState| {
                     st.workspace.show_watchlist = !st.workspace.show_watchlist;
                     st.save_workspace();
@@ -914,44 +922,66 @@ fn drawing_rail(s: &AppState) -> El {
             431.0,
         ))
         .child(el().w(30.0).h(1.0).my(4.0).fill(t.border))
-        .child(tip_hover(
-            el()
-                .key("tool-undo")
-                .instant_changes()
-                .motion(Spring::NONE)
-                .size(38.0, 34.0)
-                .center()
-                .radius(5.0)
-                .hover_fill(t.surface_alt)
-                .cursor(Cursor::Pointer)
-                .child(icon_undo(t.text_muted))
-                .on_press_tx(|st: &mut AppState, tx: &mut Tx| {
-                    tx.instant();
-                    st.undo_drawing();
-                }),
-            "Undo Drawing",
-            Some("Ctrl+Z"),
-            476.0,
-        ))
-        .child(tip_hover(
-            el()
-                .key("tool-redo")
-                .instant_changes()
-                .motion(Spring::NONE)
-                .size(38.0, 34.0)
-                .center()
-                .radius(5.0)
-                .hover_fill(t.surface_alt)
-                .cursor(Cursor::Pointer)
-                .child(icon_redo(t.text_muted))
-                .on_press_tx(|st: &mut AppState, tx: &mut Tx| {
-                    tx.instant();
-                    st.redo_drawing();
-                }),
-            "Redo Drawing",
-            Some("Ctrl+Y"),
-            513.0,
-        ))
+        .child({
+            let can_undo = s
+                .runtimes
+                .get(&s.workspace.active_tile_id)
+                .map(|r| !r.undo_stack.is_empty())
+                .unwrap_or(false);
+            tip_hover(
+                el()
+                    .key("tool-undo")
+                    .instant_changes()
+                    .motion(Spring::NONE)
+                    .size(38.0, 34.0)
+                    .center()
+                    .radius(5.0)
+                    .hover_fill(if can_undo { t.surface_alt } else { Color::TRANSPARENT })
+                    .cursor(if can_undo { Cursor::Pointer } else { Cursor::Default })
+                    .child(icon_undo(if can_undo {
+                        t.text_muted
+                    } else {
+                        t.text_dim.alpha(0.42)
+                    }))
+                    .on_press_tx(|st: &mut AppState, tx: &mut Tx| {
+                        tx.instant();
+                        st.undo_drawing();
+                    }),
+                "Undo Drawing",
+                Some("Ctrl+Z"),
+                476.0,
+            )
+        })
+        .child({
+            let can_redo = s
+                .runtimes
+                .get(&s.workspace.active_tile_id)
+                .map(|r| !r.redo_stack.is_empty())
+                .unwrap_or(false);
+            tip_hover(
+                el()
+                    .key("tool-redo")
+                    .instant_changes()
+                    .motion(Spring::NONE)
+                    .size(38.0, 34.0)
+                    .center()
+                    .radius(5.0)
+                    .hover_fill(if can_redo { t.surface_alt } else { Color::TRANSPARENT })
+                    .cursor(if can_redo { Cursor::Pointer } else { Cursor::Default })
+                    .child(icon_redo(if can_redo {
+                        t.text_muted
+                    } else {
+                        t.text_dim.alpha(0.42)
+                    }))
+                    .on_press_tx(|st: &mut AppState, tx: &mut Tx| {
+                        tx.instant();
+                        st.redo_drawing();
+                    }),
+                "Redo Drawing",
+                Some("Ctrl+Y"),
+                513.0,
+            )
+        })
         .child(tip_hover(
             el()
                 .key("tool-clear")
@@ -983,9 +1013,11 @@ fn tool_flyout_menu(s: &AppState, group: ToolGroup, fly_y: f32) -> El {
         .absolute(56.0, fly_y.clamp(46.0, 560.0))
         .w(232.0)
         .py(6.0)
-        .radius(6.0)
+        .radius(8.0)
+        .continuous_corners()
         .fill(t.surface)
         .border(1.0, t.border_strong)
+        .shadow(8.0, 24.0, Color::BLACK.alpha(0.42))
         .child(
             el()
                 .w_full()
@@ -1068,13 +1100,15 @@ fn floating_drawing_toolbar(s: &AppState, cx: &Cx<AppState>, drw: &Drawing) -> (
         .instant_changes()
         .motion(Spring::NONE)
         .absolute(bar_x, 50.0)
-        .h(34.0)
+        .h(36.0)
         .px(7.0)
         .gap(3.0)
         .center_y()
-        .radius(6.0)
+        .radius(8.0)
+        .continuous_corners()
         .fill(t.surface)
         .border(1.0, t.border_strong)
+        .shadow(6.0, 18.0, Color::BLACK.alpha(0.38))
         // Compact Color Wheel Trigger [●]
         .child(
             el()
@@ -1606,25 +1640,30 @@ fn drawing_popover_card(s: &AppState, drw: &Drawing, bar_x: f32) -> El {
                 .py(5.0)
                 .gap(4.0)
                 .center_y()
-                .radius(6.0)
+                .radius(7.0)
+                .continuous_corners()
                 .fill(t.surface)
-                .border(1.0, t.border_strong);
+                .border(1.0, t.border_strong)
+                .shadow(8.0, 22.0, Color::BLACK.alpha(0.42));
             for w_px in [1.0_f32, 2.0, 3.0, 4.0] {
                 let cur = (drw.line_width - w_px).abs() < 0.55;
+                let ink = if cur { t.accent } else { t.text };
                 list = list.child(
-                    el()
+                    row()
                         .key(format!("drw-w-opt-{}", w_px as u32))
-                        .h(24.0)
-                        .px(8.0)
-                        .center()
+                        .h(26.0)
+                        .px(7.0)
+                        .gap(5.0)
+                        .center_y()
                         .radius(4.0)
                         .fill(if cur { t.accent_soft } else { Color::TRANSPARENT })
                         .hover_fill(t.surface_alt)
                         .cursor(Cursor::Pointer)
+                        .child(icon_line_style(LineStyleKind::Solid, w_px, ink))
                         .child(
                             text(format!("{}px", w_px as u32))
                                 .font(TextStyle::new(10.0, if cur { 700.0 } else { 500.0 }).mono())
-                                .color(if cur { t.accent } else { t.text }),
+                                .color(ink),
                         )
                         .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
                             tx.instant();
@@ -1645,29 +1684,34 @@ fn drawing_popover_card(s: &AppState, drw: &Drawing, bar_x: f32) -> El {
                 .py(5.0)
                 .gap(4.0)
                 .center_y()
-                .radius(6.0)
+                .radius(7.0)
+                .continuous_corners()
                 .fill(t.surface)
-                .border(1.0, t.border_strong);
+                .border(1.0, t.border_strong)
+                .shadow(8.0, 22.0, Color::BLACK.alpha(0.42));
             for (style, lbl) in [
                 (LineStyleKind::Solid, "Solid"),
                 (LineStyleKind::Dashed, "Dashed"),
                 (LineStyleKind::Dotted, "Dotted"),
             ] {
                 let cur = drw.line_style == style;
+                let ink = if cur { t.accent } else { t.text };
                 list = list.child(
-                    el()
+                    row()
                         .key(format!("drw-s-opt-{style:?}"))
-                        .h(24.0)
-                        .px(8.0)
-                        .center()
+                        .h(26.0)
+                        .px(7.0)
+                        .gap(5.0)
+                        .center_y()
                         .radius(4.0)
                         .fill(if cur { t.accent_soft } else { Color::TRANSPARENT })
                         .hover_fill(t.surface_alt)
                         .cursor(Cursor::Pointer)
+                        .child(icon_line_style(style, 2.0, ink))
                         .child(
                             text(lbl)
                                 .font(TextStyle::new(10.0, if cur { 700.0 } else { 500.0 }))
-                                .color(if cur { t.accent } else { t.text }),
+                                .color(ink),
                         )
                         .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
                             tx.instant();
@@ -1754,7 +1798,13 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
         WatchlistTab::TradFi,
         WatchlistTab::Dex,
     ];
-    let mut tab_bar = row().w_full().gap(2.0).px(6.0).py(6.0).center_y();
+    let mut tab_bar = row()
+        .w_full()
+        .gap(2.0)
+        .px(6.0)
+        .py(6.0)
+        .center_y()
+        .scroll_x();
     for tab in tabs {
         let cur = s.watchlist_tab == tab;
         tab_bar = tab_bar.child(
@@ -1831,19 +1881,32 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
 
         let key_open = key.clone();
         let key_pin = key.clone();
+        let star_col = if is_widget {
+            if t.is_light { c("#D97706") } else { c("#FACC15") }
+        } else {
+            t.text_dim
+        };
 
         list_col = list_col.child(
             row()
                 .key(format!("wl-row-{key}"))
                 .w_full()
                 .h(46.0)
-                .px(8.0)
-                .gap(9.0)
+                .pl(4.0)
+                .pr(7.0)
+                .gap(8.0)
                 .center_y()
                 .radius(5.0)
-                .fill(if is_active { t.surface_alt } else { Color::TRANSPARENT })
+                .fill(if is_active { t.accent_soft } else { Color::TRANSPARENT })
                 .hover_fill(t.surface_alt)
                 .cursor(Cursor::Pointer)
+                .child(
+                    el()
+                        .w(2.5)
+                        .h(24.0)
+                        .radius(1.5)
+                        .fill(if is_active { t.accent } else { Color::TRANSPARENT }),
+                )
                 .child(asset_brand_el(
                     &market.base_asset,
                     s.logo_image_for(&market.base_asset),
@@ -1854,16 +1917,19 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
                     col()
                         .grow(1.0)
                         .shrink()
+                        .min_w(0.0)
                         .gap(1.0)
                         .child(
                             text(market.symbol.clone())
                                 .font(TextStyle::new(11.5, 700.0).mono())
-                                .color(t.text),
+                                .color(if is_active { t.accent } else { t.text })
+                                .truncate(),
                         )
                         .child(
                             text(market.provider.as_str().to_uppercase())
                                 .font(TextStyle::new(9.0, 500.0).mono())
-                                .color(t.text_dim),
+                                .color(t.text_dim)
+                                .truncate(),
                         ),
                 )
                 .child(
@@ -1889,11 +1955,7 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
                         .center()
                         .radius(4.0)
                         .hover_fill(t.elevated)
-                        .child(
-                            text(if is_widget { "★" } else { "☆" })
-                                .font(TextStyle::new(11.0, 700.0))
-                                .color(if is_widget { c("#FACC15") } else { t.text_dim }),
-                        )
+                        .child(icon_star(star_col, is_widget))
                         .on_press(move |st: &mut AppState| st.toggle_widget_token(&key_pin)),
                 )
                 .on_press(move |st: &mut AppState| st.set_active_market(key_open.clone())),
@@ -1962,8 +2024,8 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
                         .center_y()
                         .justify_between()
                         .child(
-                            text("Watchlist · ★ Widget")
-                                .font(TextStyle::new(11.0, 700.0))
+                            text("WATCHLIST")
+                                .font(TextStyle::new(10.0, 700.0))
                                 .color(t.text_muted),
                         )
                         .child(
@@ -1974,7 +2036,7 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
                                 .radius(4.0)
                                 .hover_fill(t.surface_alt)
                                 .cursor(Cursor::Pointer)
-                                .child(text("»").font(TextStyle::new(12.0, 700.0)).color(t.text_muted))
+                                .child(icon_close_sm(t.text_muted))
                                 .on_press(|st: &mut AppState| {
                                     st.workspace.show_watchlist = false;
                                     st.save_workspace();
@@ -1983,6 +2045,26 @@ fn watchlist_panel(s: &AppState, cx: &Cx<AppState>) -> El {
                 )
                 .child(el().w_full().h(1.0).fill(t.border))
                 .child(tab_bar)
+                .child(
+                    row()
+                        .w_full()
+                        .h(20.0)
+                        .px(10.0)
+                        .center_y()
+                        .justify_between()
+                        .child(
+                            text("SYMBOL")
+                                .font(TextStyle::new(9.0, 700.0))
+                                .color(t.text_dim),
+                        )
+                        .child(
+                            text("LAST / 24H")
+                                .pr(24.0)
+                                .font(TextStyle::new(9.0, 700.0))
+                                .color(t.text_dim),
+                        ),
+                )
+                .child(el().w_full().h(1.0).mb(2.0).fill(t.border.alpha(0.6)))
                 .child(list_col),
         )
 }
@@ -2241,26 +2323,34 @@ fn timeframe_popover(s: &AppState) -> El {
 fn symbol_search_modal(s: &AppState) -> El {
     let t = &s.theme;
 
-    let search_field = text_input(&s.search_input, TextStyle::new(13.0, 500.0).mono())
-        .key("input-symbol-search")
-        .single_line()
-        .placeholder("Search crypto, Cardano DEX, NVDA, SPY, EURUSD, Gold…", t.text_dim)
-        .color(t.text)
+    let search_field = row()
         .w_full()
         .h(36.0)
         .px(10.0)
-        .align_y(Align::Center)
+        .gap(8.0)
+        .center_y()
         .radius(6.0)
         .fill(t.bg)
         .border(1.0, t.accent.alpha(0.65))
-        .on_edit(|st: &mut AppState| &mut st.search_input)
-        .on_input_change(|st: &mut AppState, _| st.trigger_search())
-        .on_submit(|st: &mut AppState, _| {
-            if let Some(first) = st.search_results.first().cloned() {
-                st.set_active_market(first.key());
-                st.modal = ActiveModal::None;
-            }
-        });
+        .child(icon_search(t.text_dim))
+        .child(
+            text_input(&s.search_input, TextStyle::new(12.5, 500.0).mono())
+                .key("input-symbol-search")
+                .single_line()
+                .placeholder("Search crypto, Cardano DEX, NVDA, SPY, EURUSD, Gold…", t.text_dim)
+                .color(t.text)
+                .grow(1.0)
+                .h(32.0)
+                .align_y(Align::Center)
+                .on_edit(|st: &mut AppState| &mut st.search_input)
+                .on_input_change(|st: &mut AppState, _| st.trigger_search())
+                .on_submit(|st: &mut AppState, _| {
+                    if let Some(first) = st.search_results.first().cloned() {
+                        st.set_active_market(first.key());
+                        st.modal = ActiveModal::None;
+                    }
+                }),
+        );
 
     let mut list = col()
         .w_full()
@@ -2268,11 +2358,17 @@ fn symbol_search_modal(s: &AppState) -> El {
         .gap(3.0)
         .scroll(ScrollSpec::default());
 
-    for m in s.search_results.iter().take(45) {
+    for (idx_sr, m) in s.search_results.iter().take(45).enumerate() {
         let key = m.key();
         let key_open = key.clone();
         let key_pin = key.clone();
         let is_widget = s.widget_watchlist.contains(&key);
+        let is_first = idx_sr == 0;
+        let star_col = if is_widget {
+            if t.is_light { c("#D97706") } else { c("#FACC15") }
+        } else {
+            t.text_dim
+        };
         let m_clone: MarketInfo = m.clone();
 
         list = list.child(
@@ -2284,6 +2380,7 @@ fn symbol_search_modal(s: &AppState) -> El {
                 .gap(10.0)
                 .center_y()
                 .radius(5.0)
+                .fill(if is_first { t.accent_soft.alpha(0.55) } else { Color::TRANSPARENT })
                 .hover_fill(t.surface_alt)
                 .cursor(Cursor::Pointer)
                 .child(asset_brand_el(
@@ -2295,14 +2392,18 @@ fn symbol_search_modal(s: &AppState) -> El {
                 .child(
                     text(m.symbol.clone())
                         .font(TextStyle::new(12.0, 700.0).mono())
-                        .color(t.text)
-                        .w(125.0),
+                        .color(if is_first { t.accent } else { t.text })
+                        .w(125.0)
+                        .truncate(),
                 )
                 .child(
                     text(m.display_name.clone())
                         .font(TextStyle::new(11.0, 400.0))
                         .color(t.text_muted)
-                        .grow(1.0),
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .truncate(),
                 )
                 .child(
                     el()
@@ -2322,11 +2423,7 @@ fn symbol_search_modal(s: &AppState) -> El {
                         .center()
                         .radius(4.0)
                         .hover_fill(t.elevated)
-                        .child(
-                            text(if is_widget { "★" } else { "☆" })
-                                .font(TextStyle::new(12.0, 700.0))
-                                .color(if is_widget { c("#FACC15") } else { t.text_dim }),
-                        )
+                        .child(icon_star(star_col, is_widget))
                         .on_press(move |st: &mut AppState| st.toggle_widget_token(&key_pin)),
                 )
                 .on_press(move |st: &mut AppState| {
@@ -2896,6 +2993,9 @@ fn indicator_settings_modal(s: &AppState) -> El {
                             st.open_indicator_alarm(alert_kind);
                         }),
                 );
+            } else {
+                // Keep TYPE & checkmark columns laser-aligned across all 18 rows
+                row_el = row_el.child(el().w(24.0).h(1.0));
             }
 
             if item.has_settings {
@@ -2961,7 +3061,7 @@ fn indicator_settings_modal(s: &AppState) -> El {
                     )
                     .child(
                         text("TYPE")
-                            .pr(44.0)
+                            .pr(76.0)
                             .font(TextStyle::new(9.5, 700.0))
                             .color(t.text_dim),
                     ),
@@ -2999,7 +3099,7 @@ fn indicator_settings_modal(s: &AppState) -> El {
                 .radius(4.0)
                 .hover_fill(t.surface_alt)
                 .cursor(Cursor::Pointer)
-                .child(text("✕").font(TextStyle::new(10.0, 700.0)).color(t.text_dim))
+                .child(icon_close_sm(t.text_dim))
                 .on_press_tx(|st: &mut AppState, tx: &mut Tx| {
                     tx.instant();
                     st.indicator_search_input = TextEdit::default();
@@ -4821,7 +4921,7 @@ fn alerts_modal(s: &AppState) -> El {
                     AlertCrossingCondition::GreaterThan,
                     AlertCrossingCondition::LessThan,
                 ];
-                let mut cr = row().gap(4.0);
+                let mut cr = row().w_full().gap(4.0).flex_wrap();
                 for cond in conds {
                     cr = cr.child(chip(
                         format!("al-cond-{cond:?}"),
@@ -4846,7 +4946,7 @@ fn alerts_modal(s: &AppState) -> El {
                 AlertFrequency::OncePerBarClose,
                 AlertFrequency::EveryTime,
             ];
-            let mut fr = row().gap(4.0);
+            let mut fr = row().w_full().gap(4.0).flex_wrap();
             for f in freqs {
                 fr = fr.child(chip(
                     format!("al-freq-{f:?}"),
@@ -4871,7 +4971,7 @@ fn alerts_modal(s: &AppState) -> El {
                 AlertSoundKind::Urgent,
                 AlertSoundKind::None,
             ];
-            let mut snd_r = row().gap(4.0).center_y();
+            let mut snd_r = row().w_full().gap(4.0).center_y().flex_wrap();
             for sk in sounds {
                 snd_r = snd_r.child(chip(
                     format!("al-snd-{sk:?}"),
@@ -5201,7 +5301,7 @@ fn alerts_modal(s: &AppState) -> El {
                                     .child(
                                         text(format!("{sym} ({}) · {}", lg.timeframe, lg.alert_name))
                                             .font(TextStyle::new(11.0, 700.0))
-                                            .color(c("#F59E0B")),
+                                            .color(if t.is_light { c("#B45309") } else { c("#F59E0B") }),
                                     )
                                     .child(
                                         text(ts)
@@ -5367,16 +5467,26 @@ fn text_note_modal(s: &AppState, tile_id: String, point: omacharts_core::drawing
                     }),
             )
             .child(
-                el()
-                    .key("btn-place-text")
-                    .h(28.0)
-                    .px(12.0)
-                    .center()
-                    .radius(4.0)
-                    .fill(t.accent)
-                    .cursor(Cursor::Pointer)
-                    .child(text("Place Text").font(TextStyle::new(11.0, 700.0)).color(t.accent_fg))
-                    .on_press(move |st: &mut AppState| commit_text_note(st, &tile_id, point)),
+                row()
+                    .w_full()
+                    .justify_end()
+                    .gap(8.0)
+                    .child(preset_btn("Cancel", t, |st| {
+                        st.finish_drawing_placement();
+                        st.modal = ActiveModal::None;
+                    }))
+                    .child(
+                        el()
+                            .key("btn-place-text")
+                            .h(28.0)
+                            .px(12.0)
+                            .center()
+                            .radius(5.0)
+                            .fill(t.accent)
+                            .cursor(Cursor::Pointer)
+                            .child(text("Place Text").font(TextStyle::new(11.0, 700.0)).color(t.accent_fg))
+                            .on_press(move |st: &mut AppState| commit_text_note(st, &tile_id, point)),
+                    ),
             ),
     )
 }
@@ -5419,16 +5529,23 @@ fn edit_text_note_modal(s: &AppState, tile_id: String, drawing_id: String) -> El
                     }),
             )
             .child(
-                el()
-                    .key("btn-save-text")
-                    .h(28.0)
-                    .px(12.0)
-                    .center()
-                    .radius(4.0)
-                    .fill(t.accent)
-                    .cursor(Cursor::Pointer)
-                    .child(text("Save").font(TextStyle::new(11.0, 700.0)).color(t.accent_fg))
-                    .on_press(move |st: &mut AppState| commit_edit_text_note(st, &tile_id, &drawing_id)),
+                row()
+                    .w_full()
+                    .justify_end()
+                    .gap(8.0)
+                    .child(preset_btn("Cancel", t, |st| st.modal = ActiveModal::None))
+                    .child(
+                        el()
+                            .key("btn-save-text")
+                            .h(28.0)
+                            .px(12.0)
+                            .center()
+                            .radius(5.0)
+                            .fill(t.accent)
+                            .cursor(Cursor::Pointer)
+                            .child(text("Save").font(TextStyle::new(11.0, 700.0)).color(t.accent_fg))
+                            .on_press(move |st: &mut AppState| commit_edit_text_note(st, &tile_id, &drawing_id)),
+                    ),
             ),
     )
 }
@@ -5508,11 +5625,12 @@ fn theme_settings_modal(s: &AppState) -> El {
     let t = &s.theme;
     let cur_preset = s.workspace.theme.preset;
 
+    let (oma_bg, oma_acc) = live_omarchy_swatches();
     let presets = [
-        (ThemePreset::Omarchy, "Omarchy Sync", "Live colors.toml", "#1A1625", "#B198EB"),
-        (ThemePreset::ClassicDark, "Classic Dark", "Neutral charcoal", "#0D0D10", "#E4E4E7"),
-        (ThemePreset::ClassicLight, "Classic Light", "Crisp paper white", "#FFFFFF", "#18181B"),
-        (ThemePreset::LavenderPlum, "Lavender Plum", "Deep plum & lilac", "#100C16", "#C084FC"),
+        (ThemePreset::Omarchy, "Omarchy Sync", "Live colors.toml", oma_bg, oma_acc),
+        (ThemePreset::ClassicDark, "Classic Dark", "Neutral charcoal", c("#0D0D10"), c("#E4E4E7")),
+        (ThemePreset::ClassicLight, "Classic Light", "Crisp paper white", c("#FFFFFF"), c("#18181B")),
+        (ThemePreset::LavenderPlum, "Lavender Plum", "Deep plum & lilac", c("#100C16"), c("#C084FC")),
     ];
 
     let mut preset_row = row().w_full().gap(8.0);
@@ -5537,10 +5655,10 @@ fn theme_settings_modal(s: &AppState) -> El {
                             el()
                                 .size(16.0, 16.0)
                                 .radius(8.0)
-                                .fill(c(sw_bg))
+                                .fill(sw_bg)
                                 .border(1.0, t.border_strong),
                         )
-                        .child(el().size(16.0, 16.0).radius(8.0).fill(c(sw_acc))),
+                        .child(el().size(16.0, 16.0).radius(8.0).fill(sw_acc)),
                 )
                 .child(
                     text(title)
@@ -5789,7 +5907,7 @@ fn close_btn(t: &OmaTheme) -> El {
         .radius(4.0)
         .hover_fill(t.surface_alt)
         .cursor(Cursor::Pointer)
-        .child(text("✕").font(TextStyle::new(11.0, 700.0)).color(t.text_muted))
+        .child(icon_close_sm(t.text_muted))
         .on_press(|st: &mut AppState| st.modal = ActiveModal::None)
 }
 
@@ -5800,7 +5918,100 @@ fn modal_scrim(_s: &AppState, card: El) -> El {
         .fill(Color::BLACK.alpha(0.56))
         .center()
         .on_background_press(|st: &mut AppState| st.modal = ActiveModal::None)
-        .child(card.on_background_press(|_: &mut AppState| {}))
+        .child(
+            card.continuous_corners()
+                .shadow(16.0, 42.0, Color::BLACK.alpha(0.52))
+                .on_background_press(|_: &mut AppState| {}),
+        )
+}
+
+/// Global 26px TradingView-style bottom status bar: quick range zoom presets (`1D..ALL`),
+/// live connection/venue badge, UTC clock, and scale indicators.
+fn bottom_status_bar(s: &AppState) -> El {
+    let t = &s.theme;
+    let active = s.active_tile();
+    let market = s.market_for_key(&active.market_key);
+    let tf_sec = omacharts_core::types::parse_timeframe_seconds(&active.timeframe)
+        .unwrap_or(900)
+        .max(60) as f64;
+    let ranges: &[(&str, Option<f64>)] = &[
+        ("1D", Some(86_400.0)),
+        ("5D", Some(5.0 * 86_400.0)),
+        ("1M", Some(30.0 * 86_400.0)),
+        ("3M", Some(90.0 * 86_400.0)),
+        ("1Y", Some(365.0 * 86_400.0)),
+        ("ALL", None),
+    ];
+
+    let mut range_row = row().gap(2.0).center_y();
+    for &(lbl, secs_opt) in ranges {
+        range_row = range_row.child(
+            el()
+                .key(format!("bot-range-{lbl}"))
+                .h(20.0)
+                .px(6.0)
+                .center()
+                .radius(4.0)
+                .fill(Color::TRANSPARENT)
+                .hover_fill(t.surface_alt)
+                .cursor(Cursor::Pointer)
+                .child(
+                    text(lbl)
+                        .font(TextStyle::new(10.0, 600.0).mono())
+                        .color(t.text_muted),
+                )
+                .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.instant();
+                    let tid = st.workspace.active_tile_id.clone();
+                    if let Some(rt) = st.runtimes.get_mut(&tid) {
+                        let n = rt.candles.len();
+                        if n >= 2 {
+                            let plot_w = (rt.main_size[0] - 96.0).max(240.0) as f64;
+                            let target_bars = match secs_opt {
+                                Some(secs) => (secs / tf_sec).clamp(16.0, n as f64),
+                                None => n as f64,
+                            };
+                            rt.bar_spacing = (plot_w / (target_bars + 4.0)).clamp(0.4, 80.0);
+                            rt.right_offset = 4.0;
+                            rt.auto_scale = true;
+                            rt.manual_price_range = None;
+                        }
+                    }
+                }),
+        );
+    }
+
+    let utc_now = chrono::Utc::now().format("%H:%M:%S UTC").to_string();
+    let live_lbl = if s.ws_connected { "LIVE" } else { "SYNC" };
+    let live_col = if s.ws_connected { t.bull } else { t.warn };
+
+    row()
+        .key("bottom-status-bar")
+        .w_full()
+        .h(26.0)
+        .px(10.0)
+        .gap(10.0)
+        .center_y()
+        .fill(t.surface)
+        .child(range_row)
+        .child(spacer())
+        .child(
+            row()
+                .gap(5.0)
+                .center_y()
+                .child(el().size(6.5, 6.5).radius(3.25).fill(live_col))
+                .child(
+                    text(format!("{live_lbl} · {}", market.provider.display_name()))
+                        .font(TextStyle::new(9.5, 600.0).mono())
+                        .color(t.text_muted),
+                ),
+        )
+        .child(el().w(1.0).h(12.0).fill(t.border))
+        .child(
+            text(utc_now)
+                .font(TextStyle::new(9.5, 600.0).mono())
+                .color(t.text_dim),
+        )
 }
 
 /// Global keyboard shortcuts matching TradingView + Omarchy conventions.

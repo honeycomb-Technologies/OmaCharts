@@ -1,4 +1,4 @@
-use crate::icons::icon_gear;
+use crate::icons::{icon_close_sm, icon_gear};
 use crate::oscillators_render::{build_extra_osc_pane, enabled_extra_oscillators};
 use crate::state::{AppState, ChartDragMode, DrawingPopover, TileRuntime, fit_tile_viewport};
 use crate::theme::{OmaTheme, c, contrast_fg, hex_color};
@@ -25,7 +25,7 @@ use rune::{
 
 pub const MIN_BAR_SPACING: f64 = 0.25;
 pub const MIN_VISIBLE_BARS: f64 = 2.0;
-pub const TIME_AXIS_H: f32 = 24.0;
+pub const TIME_AXIS_H: f32 = 26.0;
 
 /// Adaptive TradingView right price-axis width based on formatted price string length.
 pub fn compute_axis_w(candles: &[Candle], decimals: u8) -> f32 {
@@ -519,6 +519,9 @@ pub fn chart_tile_view(s: &AppState, cx: &Cx<AppState>, tile: &TileState, is_act
         tile_col = tile_col.child(splitter).child(osc_stack);
     }
 
+    // Dock shared Time X-Axis + A/L corner controls at the VERY bottom of the tile (below all oscillators!)
+    tile_col = tile_col.child(build_time_axis_strip(s, tile, rt, live_tile_size[0], axis_w));
+
     let tid_click = tile.id.clone();
     tile_col.on_background_press(move |st: &mut AppState| {
         if st.workspace.active_tile_id != tid_click {
@@ -545,7 +548,7 @@ fn build_main_pane(
     let total_w = live_size[0].max(200.0);
     let total_h = live_size[1].max(110.0);
     let plot_w = (total_w - axis_w).max(80.0);
-    let plot_h = (total_h - TIME_AXIS_H).max(60.0);
+    let plot_h = total_h.max(60.0);
 
     let ha_owned: Vec<Candle> = if tile.candle_style == CandleStyle::HeikinAshi {
         compute_heikin_ashi(&rt.candles)
@@ -614,34 +617,21 @@ fn build_main_pane(
         );
     }
 
-    // Vertical time ticks (TradingView width-adaptive nice step intervals — zero jitter on resize)
-    if !rt.candles.is_empty() {
+    // Vertical time grid lines aligned 1:1 with the docked bottom time axis
+    if !rt.candles.is_empty() && draw_v_grid {
         let step_bars = nice_bar_step(xf.bar_spacing, 80.0);
         let mut idx = (vis_i0 / step_bars) * step_bars;
-        let mut t_slot = 0usize;
         while idx <= vis_i1 && idx < rt.candles.len() {
             let x = xf.idx_to_x(idx as f64);
             if x > 22.0 && x < plot_w - 30.0 {
-                if draw_v_grid {
-                    sh = sh.line([x, 0.0], [x, plot_h], 0.65, LineCap::Butt, v_grid_col);
-                }
-                let ts_label = format_axis_time(rt.candles[idx].time, &tile.timeframe);
-                axis_labels.push(
-                    text(ts_label)
-                        .key(format!("t-tick-{t_slot}"))
-                        .font(mono_10)
-                        .color(t.text_dim)
-                        .absolute((x - 22.0).max(2.0), plot_h + 5.0),
-                );
-                t_slot += 1;
+                sh = sh.line([x, 0.0], [x, plot_h], 0.65, LineCap::Butt, v_grid_col);
             }
             idx += step_bars;
         }
     }
 
-    // Axis separator lines
-    sh = sh.line([plot_w, 0.0], [plot_w, total_h], 1.0, LineCap::Butt, t.border);
-    sh = sh.line([0.0, plot_h], [total_w, plot_h], 1.0, LineCap::Butt, t.border);
+    // Right price-axis separator line
+    sh = sh.line([plot_w, 0.0], [plot_w, plot_h], 1.0, LineCap::Butt, t.border);
 
     // 2. Bottom Volume Histogram
     if s.workspace.indicators.show_volume_bars && !rt.candles.is_empty() {
@@ -782,14 +772,15 @@ fn build_main_pane(
                             el()
                                 .key("axis-poc")
                                 .absolute(plot_w + 2.0, (y_poc - 8.0).clamp(2.0, plot_h - 17.0))
-                                .px(4.0)
-                                .py(1.0)
+                                .w((axis_w - 4.0).max(72.0))
+                                .px(5.0)
+                                .py(1.5)
                                 .radius(3.0)
                                 .fill(poc_col)
                                 .child(
                                     text(format!("POC {}", format_price(vp.poc_price, market.price_decimals)))
                                         .font(TextStyle::new(9.0, 700.0).mono())
-                                        .color(Color::WHITE),
+                                        .color(contrast_fg(poc_col)),
                                 ),
                         );
                     }
@@ -1299,19 +1290,20 @@ fn build_main_pane(
                 None
             };
             let pill_h = if countdown.is_some() { 31.0 } else { 19.0 };
+            let lp_ink = contrast_fg(lp_col);
             let mut price_col = col()
                 .gap(1.0)
                 .child(
                     text(format_price(last.close, market.price_decimals))
                         .font(mono_11)
-                        .color(Color::WHITE),
+                        .color(lp_ink),
                 );
             if let Some(cd) = countdown {
                 price_col = price_col.child(
                     text(cd)
                         .key("axis-candle-countdown")
                         .font(TextStyle::new(9.5, 600.0).mono())
-                        .color(Color::WHITE.alpha(0.95)),
+                        .color(lp_ink.alpha(0.92)),
                 );
             }
             axis_labels.push(
@@ -1320,10 +1312,10 @@ fn build_main_pane(
                     .instant_changes()
                     .motion(Spring::NONE)
                     .absolute(
-                        plot_w + 1.0,
+                        plot_w + 2.0,
                         (y_last - pill_h * 0.5).clamp(2.0, (plot_h - pill_h - 1.0).max(2.0)),
                     )
-                    .w((axis_w - 3.0).max(74.0))
+                    .w((axis_w - 4.0).max(72.0))
                     .px(5.0)
                     .py(2.0)
                     .radius(3.0)
@@ -1356,7 +1348,7 @@ fn build_main_pane(
 
     // 7b. Armed Price & Drawing Alarm Indicators on the Chart
     let now_sec_al = chrono::Utc::now().timestamp();
-    let amber_col = c("#F59E0B");
+    let amber_col = if t.is_light { c("#B45309") } else { c("#F59E0B") };
     let mut al_slot = 0usize;
     for alert in &s.alerts {
         if alert.deleted
@@ -1387,8 +1379,9 @@ fn build_main_pane(
                         el()
                             .key(format!("al-ax-{al_slot}"))
                             .absolute(plot_w + 2.0, (y - 8.0).clamp(2.0, (plot_h - 17.0).max(2.0)))
-                            .px(4.0)
-                            .py(1.0)
+                            .w((axis_w - 4.0).max(72.0))
+                            .px(5.0)
+                            .py(1.5)
                             .radius(3.0)
                             .fill(amber_col)
                             .child(
@@ -1467,6 +1460,7 @@ fn build_main_pane(
                     .instant_changes()
                     .motion(Spring::NONE)
                     .absolute(plot_w + 2.0, (hy - 9.0).clamp(2.0, plot_h - 19.0))
+                    .w((axis_w - 4.0).max(72.0))
                     .px(5.0)
                     .py(2.0)
                     .radius(3.0)
@@ -1475,27 +1469,6 @@ fn build_main_pane(
                     .child(
                         text(format_price(hp, market.price_decimals))
                             .font(mono_10)
-                            .color(t.text),
-                    ),
-            );
-        }
-
-        if let Some(idx) = hovered_bar_idx {
-            let b = &rt.candles[idx];
-            axis_labels.push(
-                el()
-                    .key("xhair-time")
-                    .instant_changes()
-                    .motion(Spring::NONE)
-                    .absolute((hx - 44.0).clamp(2.0, plot_w - 92.0), plot_h + 2.0)
-                    .px(5.0)
-                    .py(1.0)
-                    .radius(3.0)
-                    .fill(t.elevated)
-                    .border(1.0, t.border_strong)
-                    .child(
-                        text(format_crosshair_time(b.time))
-                            .font(TextStyle::new(9.5, 600.0).mono())
                             .color(t.text),
                     ),
             );
@@ -1588,24 +1561,43 @@ fn build_main_pane(
         } else {
             0.0
         };
-        row().key("hud-ohlc-row").center_y().child(
-            text(format!(
-                "O {}  H {}  L {}  C {} ({:+.2}%)",
-                format_price(b.open, dec),
-                format_price(b.high, dec),
-                format_price(b.low, dec),
-                format_price(b.close, dec),
-                pct,
-            ))
-            .key("hud-ohlc-text")
-            .font(TextStyle::new(10.5, 500.0).mono())
-            .color(chg_col),
-        )
+        let kv = |k: &'static str, v: String| {
+            row()
+                .gap(2.5)
+                .center_y()
+                .child(text(k).font(TextStyle::new(10.0, 600.0)).color(t.text_dim))
+                .child(text(v).font(TextStyle::new(10.5, 600.0).mono()).color(chg_col))
+        };
+        row()
+            .key("hud-ohlc-row")
+            .gap(7.0)
+            .center_y()
+            .child(kv("O", format_price(b.open, dec)))
+            .child(kv("H", format_price(b.high, dec)))
+            .child(kv("L", format_price(b.low, dec)))
+            .child(kv("C", format_price(b.close, dec)))
+            .child(
+                el()
+                    .key("hud-ohlc-text")
+                    .px(4.5)
+                    .py(1.0)
+                    .radius(3.0)
+                    .fill(chg_col.alpha(if t.is_light { 0.13 } else { 0.18 }))
+                    .child(
+                        text(format!("{pct:+.2}%"))
+                            .font(TextStyle::new(9.5, 700.0).mono())
+                            .color(chg_col),
+                    ),
+            )
     } else {
         row().key("hud-ohlc-row")
     };
 
-    let mut ema_line = row().key("hud-ema-row").gap(6.0).center_y();
+    let mut ema_line = row()
+        .key("hud-ema-row")
+        .gap(5.0)
+        .center_y()
+        .flex_wrap();
     for (eid, lbl, col_e, cfg_id) in ema_hud_items {
         ema_line = ema_line.child(
             row()
@@ -1622,11 +1614,7 @@ fn build_main_pane(
                         .font(TextStyle::new(10.0, 600.0).mono())
                         .color(col_e),
                 )
-                .child(
-                    text("⚙")
-                        .font(TextStyle::new(9.0, 500.0))
-                        .color(t.text_dim),
-                )
+                .child(icon_gear(t.text_dim))
                 .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
                     tx.instant();
                     st.open_indicators_modal(Some(cfg_id));
@@ -1639,7 +1627,14 @@ fn build_main_pane(
         .instant_changes()
         .motion(Spring::NONE)
         .absolute(10.0, 6.0)
-        .gap(2.0)
+        .max_w((plot_w - 24.0).max(200.0))
+        .px(8.0)
+        .py(5.0)
+        .gap(2.5)
+        .radius(6.0)
+        .fill(t.bg.alpha(if t.is_light { 0.84 } else { 0.76 }))
+        .backdrop_blur(8.0)
+        .border(0.5, t.border.alpha(0.55))
         .child(title_row)
         .child(ohlc_row)
         .child(ema_line);
@@ -1656,11 +1651,6 @@ fn build_main_pane(
     let tid_paxis_drag = tile.id.clone();
     let tid_paxis_dbl = tile.id.clone();
     let tid_paxis_wheel = tile.id.clone();
-    let tid_taxis_drag = tile.id.clone();
-    let tid_taxis_dbl = tile.id.clone();
-    let tid_taxis_wheel = tile.id.clone();
-    let tid_auto_btn = tile.id.clone();
-    let tid_log_btn = tile.id.clone();
 
     // TradingView Right Price Axis interactive scale zone (`Cursor::ResizeNs`, drag up/down to scale, double-click resets auto-scale)
     let price_axis_hit = el()
@@ -1688,94 +1678,6 @@ fn build_main_pane(
             handle_price_axis_wheel(st, &tid_paxis_wheel, ratio, plot_h);
             true
         });
-
-    // TradingView Bottom Time Axis interactive scale zone (`Cursor::ResizeEw`, drag left/right to scale barSpacing, double-click fits)
-    let time_axis_hit = el()
-        .key(format!("time-axis-hit-{}", tile.id))
-        .instant_changes()
-        .motion(Spring::NONE)
-        .absolute(0.0, plot_h)
-        .size(plot_w, TIME_AXIS_H)
-        .hit()
-        .cursor(Cursor::ResizeEw)
-        .on_drag(move |st: &mut AppState, d: &mut Drag, tx: &mut Tx| {
-            tx.instant();
-            handle_time_axis_drag(st, &tid_taxis_drag, d, plot_w);
-        })
-        .on_double_press_tx(move |st: &mut AppState, tx: &mut Tx| {
-            tx.instant();
-            if let Some(r) = st.runtimes.get_mut(&tid_taxis_dbl) {
-                fit_tile_viewport(r);
-            }
-        })
-        .on_wheel(move |st: &mut AppState, ev: WheelEvent, tx: &mut Tx| {
-            tx.instant();
-            handle_chart_wheel(st, &tid_taxis_wheel, ev);
-            true
-        });
-
-    // TradingView Bottom-Right Axis Corner micro-toggles: `A` (Auto-Scale) & `L` (Log)
-    let auto_active = rt.auto_scale;
-    let log_active = tile.log_scale;
-    let axis_corner_controls = row()
-        .key(format!("axis-corner-{}", tile.id))
-        .instant_changes()
-        .motion(Spring::NONE)
-        .absolute(plot_w + 4.0, plot_h + 2.0)
-        .size((axis_w - 8.0).max(40.0), TIME_AXIS_H - 4.0)
-        .gap(4.0)
-        .center()
-        .child(
-            el()
-                .key("axis-btn-auto")
-                .size(20.0, 17.0)
-                .center()
-                .radius(3.0)
-                .fill(if auto_active { t.accent_soft } else { t.surface_alt })
-                .hover_fill(t.elevated)
-                .border(0.5, if auto_active { t.accent.alpha(0.6) } else { t.border })
-                .cursor(Cursor::Pointer)
-                .child(
-                    text("A")
-                        .font(TextStyle::new(9.0, 700.0).mono())
-                        .color(if auto_active { t.accent } else { t.text_dim }),
-                )
-                .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
-                    tx.instant();
-                    if let Some(r) = st.runtimes.get_mut(&tid_auto_btn) {
-                        if r.auto_scale {
-                            r.auto_scale = false;
-                            r.manual_price_range = Some((xf.p_min, xf.p_max));
-                        } else {
-                            r.auto_scale = true;
-                            r.manual_price_range = None;
-                        }
-                    }
-                }),
-        )
-        .child(
-            el()
-                .key("axis-btn-log")
-                .size(20.0, 17.0)
-                .center()
-                .radius(3.0)
-                .fill(if log_active { t.accent_soft } else { t.surface_alt })
-                .hover_fill(t.elevated)
-                .border(0.5, if log_active { t.accent.alpha(0.6) } else { t.border })
-                .cursor(Cursor::Pointer)
-                .child(
-                    text("L")
-                        .font(TextStyle::new(9.0, 700.0).mono())
-                        .color(if log_active { t.accent } else { t.text_dim }),
-                )
-                .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
-                    tx.instant();
-                    if let Some(tl) = st.workspace.tiles.iter_mut().find(|x| x.id == tid_log_btn) {
-                        tl.log_scale = !tl.log_scale;
-                        st.save_workspace();
-                    }
-                }),
-        );
 
     let mut pane = el()
         .key(format!("main-pane-{}", tile.id))
@@ -1868,9 +1770,7 @@ fn build_main_pane(
         .children(overlay_labels)
         .children(axis_labels)
         .child(hud_box)
-        .child(price_axis_hit)
-        .child(time_axis_hit)
-        .child(axis_corner_controls);
+        .child(price_axis_hit);
 
     if rt.loading && rt.candles.is_empty() {
         pane = pane.child(
@@ -1882,6 +1782,7 @@ fn build_main_pane(
                 .radius(6.0)
                 .fill(t.surface)
                 .border(1.0, t.border_strong)
+                .shadow(4.0, 14.0, Color::BLACK.alpha(0.32))
                 .child(
                     text("Loading live market…")
                         .font(TextStyle::new(11.5, 500.0))
@@ -1894,7 +1795,7 @@ fn build_main_pane(
         pane = pane.child(
             el()
                 .key("pane-error")
-                .absolute(16.0, 52.0)
+                .absolute(12.0, 86.0)
                 .px(10.0)
                 .py(6.0)
                 .radius(6.0)
@@ -1909,6 +1810,211 @@ fn build_main_pane(
     }
 
     pane
+}
+
+/// Docked Bottom Time X-Axis Strip rendered cleanly BELOW the main pane and all oscillator sub-panes.
+/// Features TradingView-style UTC day-boundary bold date labels, crosshair timestamp pill,
+/// horizontal drag-to-scale hit zone, and `A` (Auto) / `L` (Log) axis corner controls.
+fn build_time_axis_strip(
+    s: &AppState,
+    tile: &TileState,
+    rt_opt: Option<&TileRuntime>,
+    tile_w: f32,
+    axis_w: f32,
+) -> El {
+    let t = &s.theme;
+    let total_w = tile_w.max(200.0);
+    let plot_w = (total_w - axis_w).max(80.0);
+    let Some(rt) = rt_opt else {
+        return el()
+            .key(format!("time-axis-strip-{}", tile.id))
+            .w_full()
+            .h(TIME_AXIS_H)
+            .fill(t.surface);
+    };
+
+    let xf = ChartTransform::build(
+        &rt.candles,
+        rt.bar_spacing,
+        rt.right_offset,
+        rt.auto_scale,
+        rt.manual_price_range,
+        tile.log_scale,
+        s.workspace.indicators.show_volume_bars,
+        &tile.timeframe,
+        plot_w,
+        (rt.main_size[1]).max(60.0),
+    );
+    let (vis_i0, vis_i1) = xf.visible_index_range();
+
+    let mut sh = Shape::new();
+    sh = sh.line([0.0, 0.0], [total_w, 0.0], 1.0, LineCap::Butt, t.border);
+    sh = sh.line([plot_w, 0.0], [plot_w, TIME_AXIS_H], 1.0, LineCap::Butt, t.border);
+
+    let mut labels: Vec<El> = Vec::new();
+    let mono_10 = TextStyle::new(10.0, 500.0).mono();
+    let mono_10_bold = TextStyle::new(10.0, 700.0).mono();
+
+    if !rt.candles.is_empty() {
+        let step_bars = nice_bar_step(xf.bar_spacing, 84.0);
+        let mut idx = (vis_i0 / step_bars) * step_bars;
+        let mut t_slot = 0usize;
+        let mut prev_day: Option<i64> = None;
+        while idx <= vis_i1 && idx < rt.candles.len() {
+            let x = xf.idx_to_x(idx as f64);
+            if x > 26.0 && x < plot_w - 30.0 {
+                let ts = rt.candles[idx].time;
+                let day_num = ts.div_euclid(86_400);
+                let is_day_boundary = prev_day.map(|d| d != day_num).unwrap_or(false);
+                prev_day = Some(day_num);
+                let (ts_label, is_major) =
+                    format_axis_time_smart(ts, &tile.timeframe, is_day_boundary);
+                sh = sh.line([x, 0.0], [x, 4.0], 1.0, LineCap::Butt, t.border_strong);
+                labels.push(
+                    text(ts_label)
+                        .key(format!("t-tick-{t_slot}"))
+                        .font(if is_major { mono_10_bold } else { mono_10 })
+                        .color(if is_major { t.text_muted } else { t.text_dim })
+                        .absolute((x - 22.0).max(4.0), 6.0),
+                );
+                t_slot += 1;
+            }
+            idx += step_bars;
+        }
+    }
+
+    // Crosshair timestamp pill aligned to hovered bar
+    if let Some([hx, _]) = rt.hover_main
+        && hx >= 0.0
+        && hx <= plot_w
+        && !rt.candles.is_empty()
+    {
+        let idx = (xf.x_to_idx(hx).round() as isize).clamp(0, rt.candles.len() as isize - 1) as usize;
+        let b = &rt.candles[idx];
+        labels.push(
+            el()
+                .key("xhair-time")
+                .instant_changes()
+                .motion(Spring::NONE)
+                .absolute((hx - 46.0).clamp(2.0, (plot_w - 94.0).max(2.0)), 3.0)
+                .px(6.0)
+                .py(2.0)
+                .radius(3.0)
+                .fill(t.elevated)
+                .border(1.0, t.border_strong)
+                .child(
+                    text(format_crosshair_time(b.time))
+                        .font(TextStyle::new(9.5, 600.0).mono())
+                        .color(t.text),
+                ),
+        );
+    }
+
+    let tid_taxis_drag = tile.id.clone();
+    let tid_taxis_dbl = tile.id.clone();
+    let tid_taxis_wheel = tile.id.clone();
+    let tid_auto_btn = tile.id.clone();
+    let tid_log_btn = tile.id.clone();
+    let p_min_snap = xf.p_min;
+    let p_max_snap = xf.p_max;
+
+    let time_axis_hit = el()
+        .key(format!("time-axis-hit-{}", tile.id))
+        .instant_changes()
+        .motion(Spring::NONE)
+        .absolute(0.0, 0.0)
+        .size(plot_w, TIME_AXIS_H)
+        .hit()
+        .cursor(Cursor::ResizeEw)
+        .on_drag(move |st: &mut AppState, d: &mut Drag, tx: &mut Tx| {
+            tx.instant();
+            handle_time_axis_drag(st, &tid_taxis_drag, d, plot_w);
+        })
+        .on_double_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+            tx.instant();
+            if let Some(r) = st.runtimes.get_mut(&tid_taxis_dbl) {
+                fit_tile_viewport(r);
+            }
+        })
+        .on_wheel(move |st: &mut AppState, ev: WheelEvent, tx: &mut Tx| {
+            tx.instant();
+            handle_chart_wheel(st, &tid_taxis_wheel, ev);
+            true
+        });
+
+    let auto_active = rt.auto_scale;
+    let log_active = tile.log_scale;
+    let axis_corner_controls = row()
+        .key(format!("axis-corner-{}", tile.id))
+        .instant_changes()
+        .motion(Spring::NONE)
+        .absolute(plot_w + 4.0, 3.0)
+        .size((axis_w - 8.0).max(40.0), TIME_AXIS_H - 6.0)
+        .gap(4.0)
+        .center()
+        .child(
+            el()
+                .key("axis-btn-auto")
+                .size(22.0, 18.0)
+                .center()
+                .radius(4.0)
+                .fill(if auto_active { t.accent_soft } else { t.surface_alt })
+                .hover_fill(t.elevated)
+                .border(0.5, if auto_active { t.accent.alpha(0.6) } else { t.border })
+                .cursor(Cursor::Pointer)
+                .child(
+                    text("A")
+                        .font(TextStyle::new(9.5, 700.0).mono())
+                        .color(if auto_active { t.accent } else { t.text_dim }),
+                )
+                .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.instant();
+                    if let Some(r) = st.runtimes.get_mut(&tid_auto_btn) {
+                        if r.auto_scale {
+                            r.auto_scale = false;
+                            r.manual_price_range = Some((p_min_snap, p_max_snap));
+                        } else {
+                            r.auto_scale = true;
+                            r.manual_price_range = None;
+                        }
+                    }
+                }),
+        )
+        .child(
+            el()
+                .key("axis-btn-log")
+                .size(22.0, 18.0)
+                .center()
+                .radius(4.0)
+                .fill(if log_active { t.accent_soft } else { t.surface_alt })
+                .hover_fill(t.elevated)
+                .border(0.5, if log_active { t.accent.alpha(0.6) } else { t.border })
+                .cursor(Cursor::Pointer)
+                .child(
+                    text("L")
+                        .font(TextStyle::new(9.5, 700.0).mono())
+                        .color(if log_active { t.accent } else { t.text_dim }),
+                )
+                .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
+                    tx.instant();
+                    if let Some(tl) = st.workspace.tiles.iter_mut().find(|x| x.id == tid_log_btn) {
+                        tl.log_scale = !tl.log_scale;
+                        st.save_workspace();
+                    }
+                }),
+        );
+
+    el()
+        .key(format!("time-axis-strip-{}", tile.id))
+        .instant_changes()
+        .motion(Spring::NONE)
+        .w_full()
+        .h(TIME_AXIS_H)
+        .fill(t.bg)
+        .child(canvas(sh).w_full().h_full())
+        .children(labels)
+        .child(time_axis_hit)
+        .child(axis_corner_controls)
 }
 
 /// Renders the exact TradingView `VMC Cipher_B_Divergences` oscillator pane!
@@ -2201,18 +2307,32 @@ fn build_vmc_pane(
         })
         .or_else(|| bars.last());
 
-    let mut hud_str = format!(
-        "VMC Cipher_B_Divergences ({} {} {})",
-        cfg.wt_channel_len, cfg.wt_average_len, cfg.wt_ma_len
-    );
+    let wt1_col = if t.is_light { c("#2563EB") } else { c("#90BFF9") };
+    let wt2_col = if t.is_light { c("#4338CA") } else { c("#818CF8") };
+    let rsi_col = if t.is_light { c("#A21CAF") } else { c("#D946EF") };
+    let mut vmc_hud_row = row()
+        .gap(7.0)
+        .center_y()
+        .child(
+            text(format!(
+                "VMC Cipher B ({} {} {})",
+                cfg.wt_channel_len, cfg.wt_average_len, cfg.wt_ma_len
+            ))
+            .font(TextStyle::new(10.0, 700.0))
+            .color(t.text),
+        );
     if let Some(cur_b) = vmc_bar {
         let wt1_s = cur_b.wt1.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
         let wt2_s = cur_b.wt2.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
+        let mfi_val = cur_b.rsi_mfi.unwrap_or(0.0);
         let mfi_s = cur_b.rsi_mfi.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
         let rsi_s = cur_b.rsi.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into());
-        hud_str = format!(
-            "VMC Cipher B  WT1 {wt1_s}  WT2 {wt2_s}  MFI {mfi_s}  RSI {rsi_s}"
-        );
+        let mfi_col = if mfi_val >= 0.0 { t.bull } else { t.bear };
+        vmc_hud_row = vmc_hud_row
+            .child(text(format!("WT1 {wt1_s}")).font(TextStyle::new(10.0, 600.0).mono()).color(wt1_col))
+            .child(text(format!("WT2 {wt2_s}")).font(TextStyle::new(10.0, 600.0).mono()).color(wt2_col))
+            .child(text(format!("MFI {mfi_s}")).font(TextStyle::new(10.0, 600.0).mono()).color(mfi_col))
+            .child(text(format!("RSI {rsi_s}")).font(TextStyle::new(10.0, 600.0).mono()).color(rsi_col));
     }
     if let Some(last) = bars.last() {
         if let Some(w1) = last.wt1 {
@@ -2244,7 +2364,7 @@ fn build_vmc_pane(
                     .child(
                         text(format!("{mfi:.1}"))
                             .font(TextStyle::new(9.0, 700.0).mono())
-                            .color(Color::WHITE),
+                            .color(contrast_fg(mcol)),
                     ),
             );
         }
@@ -2333,18 +2453,16 @@ fn build_vmc_pane(
                 .key(format!("vmc-hud-{}", tile.id))
                 .instant_changes()
                 .motion(Spring::NONE)
-                .absolute(8.0, 3.0)
-                .px(6.0)
-                .py(1.5)
+                .absolute(8.0, 4.0)
+                .px(7.0)
+                .py(2.0)
                 .gap(6.0)
                 .center_y()
-                .radius(4.0)
-                .fill(t.bg.alpha(0.84))
-                .child(
-                    text(hud_str)
-                        .font(TextStyle::new(10.0, 600.0).mono())
-                        .color(t.text_muted),
-                )
+                .radius(5.0)
+                .fill(t.bg.alpha(0.82))
+                .backdrop_blur(6.0)
+                .border(0.5, t.border.alpha(0.65))
+                .child(vmc_hud_row)
                 .child(
                     el()
                         .key(format!("vmc-hud-cfg-{}", tile.id))
@@ -2367,7 +2485,7 @@ fn build_vmc_pane(
                         .radius(3.0)
                         .hover_fill(t.bear.alpha(0.18))
                         .cursor(Cursor::Pointer)
-                        .child(text("✕").font(TextStyle::new(9.5, 700.0)).color(t.text_dim))
+                        .child(icon_close_sm(t.text_dim))
                         .on_press_tx(|st: &mut AppState, tx: &mut Tx| {
                             tx.instant();
                             st.workspace.indicators.vmc.enabled = false;
@@ -3330,7 +3448,7 @@ fn handle_chart_drag(st: &mut AppState, tile_id: &str, d: &mut Drag, tx: &mut Tx
     };
     let axis_w = tile_axis_w(st, tile_id);
     let plot_w = (rt.main_size[0] - axis_w).max(80.0);
-    let plot_h = (rt.main_size[1] - TIME_AXIS_H).max(60.0);
+    let plot_h = rt.main_size[1].max(60.0);
     let ha_owned: Vec<Candle> = if tile.candle_style == CandleStyle::HeikinAshi {
         compute_heikin_ashi(&rt.candles)
     } else {
@@ -3799,7 +3917,7 @@ fn hit_test_tile_at(st: &AppState, tile_id: &str, px: f32, py: f32) -> Option<Dr
     let rt = st.runtimes.get(tile_id)?;
     let axis_w = tile_axis_w(st, tile_id);
     let plot_w = (rt.main_size[0] - axis_w).max(80.0);
-    let plot_h = (rt.main_size[1] - TIME_AXIS_H).max(60.0);
+    let plot_h = rt.main_size[1].max(60.0);
     let xf = ChartTransform::build(
         &rt.candles,
         rt.bar_spacing,
@@ -4037,14 +4155,16 @@ fn nice_price_ticks(min_v: f64, max_v: f64, count: usize) -> Vec<f64> {
     out
 }
 
-fn format_axis_time(ts: i64, tf: &str) -> String {
+fn format_axis_time_smart(ts: i64, tf: &str, is_day_boundary: bool) -> (String, bool) {
     let Some(dt) = DateTime::<Utc>::from_timestamp(ts, 0) else {
-        return String::new();
+        return (String::new(), false);
     };
     if tf.ends_with('d') || tf.ends_with('w') || tf.ends_with('M') {
-        dt.format("%b %d").to_string()
+        (dt.format("%b %d").to_string(), false)
+    } else if is_day_boundary {
+        (dt.format("%b %d").to_string(), true)
     } else {
-        dt.format("%H:%M").to_string()
+        (dt.format("%H:%M").to_string(), false)
     }
 }
 
@@ -4064,6 +4184,13 @@ pub fn qr_code_view(payload: &str, size: f32) -> El {
         let total = width + quiet * 2;
         let cell = size / total as f32;
         sh = sh.rounded_rect([0.0, 0.0, size, size], 8.0, Color::WHITE);
+        sh = sh.stroke_with(
+            vec![[0.5, 0.5], [size - 0.5, 0.5], [size - 0.5, size - 0.5], [0.5, size - 0.5]],
+            true,
+            1.0,
+            LineCap::Butt,
+            c("#CBD5E1"),
+        );
         for y in 0..width {
             for x in 0..width {
                 if code[(x, y)] == qrcode::Color::Dark {

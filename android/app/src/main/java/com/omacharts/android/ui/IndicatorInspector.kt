@@ -3,6 +3,7 @@ package com.omacharts.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +34,25 @@ import com.omacharts.android.data.EmaConfigDto
 import com.omacharts.android.data.IndicatorConfigDto
 import com.omacharts.android.data.SmaConfigDto
 import com.omacharts.android.data.parseHexColor
+
+private fun resolvedSeriesLabelColor(hex: String, palette: OmaPalette): Color {
+    val clean = hex.trim()
+    if (palette.isLight && (clean.equals("#FFFFFF", ignoreCase = true) || clean.equals("#FFF", ignoreCase = true))) {
+        return palette.emaSlow
+    }
+    return Color(parseHexColor(clean))
+}
+
+@Composable
+private fun InspectorSectionLabel(text: String, palette: OmaPalette) {
+    Text(
+        text = text.uppercase(),
+        color = palette.textMuted,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.75.sp,
+    )
+}
 
 @Composable
 internal fun IndicatorInspectorView(
@@ -110,8 +129,11 @@ internal fun IndicatorInspectorView(
             "vrvp" -> {
                 val v = config.vrvp
                 SettingSwitch("Enabled", v.enabled, palette) { onChange(config.copy(vrvp = v.copy(enabled = it))) }
-                Text("Rows Layout", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                InspectorSectionLabel("Rows Layout", palette)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     listOf("number-of-rows" to "Number of Rows", "ticks-per-row" to "Ticks Per Row").forEach { (k, lbl) ->
                         SmallPillChip(lbl, v.rowsLayout == k, palette) {
                             onChange(config.copy(vrvp = v.copy(rowsLayout = k)))
@@ -119,8 +141,11 @@ internal fun IndicatorInspectorView(
                     }
                 }
                 if (v.rowsLayout == "ticks-per-row") {
-                    Text("Ticks Per Row (${v.ticksPerRow})", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InspectorSectionLabel("Ticks Per Row (${v.ticksPerRow})", palette)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         listOf(1, 5, 10, 25, 50, 100).forEach { tk ->
                             SmallPillChip("$tk", v.ticksPerRow == tk, palette) {
                                 onChange(config.copy(vrvp = v.copy(ticksPerRow = tk)))
@@ -131,8 +156,11 @@ internal fun IndicatorInspectorView(
                         onChange(config.copy(vrvp = v.copy(ticksPerRow = it)))
                     }
                 } else {
-                    Text("Row Size (${v.rowCount})", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    InspectorSectionLabel("Row Size (${v.rowCount})", palette)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         listOf(24, 48, 100, 240).forEach { r ->
                             SmallPillChip("$r", v.rowCount == r, palette) {
                                 onChange(config.copy(vrvp = v.copy(rowCount = r)))
@@ -149,14 +177,20 @@ internal fun IndicatorInspectorView(
                 IntStepperRow("Width %", v.widthPct.toInt(), 12, 45, 2, palette) {
                     onChange(config.copy(vrvp = v.copy(widthPct = it.toFloat())))
                 }
-                Text("Display Mode", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                InspectorSectionLabel("Display Mode", palette)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     listOf("up-down" to "Up/Down", "total" to "Total", "delta" to "Delta").forEach { (k, lbl) ->
                         SmallPillChip(lbl, v.mode == k, palette) { onChange(config.copy(vrvp = v.copy(mode = k))) }
                     }
                 }
-                Text("Volume Source", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                InspectorSectionLabel("Volume Source", palette)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     listOf("auto" to "Auto", "global" to "Global", "native" to "Native").forEach { (k, lbl) ->
                         SmallPillChip(lbl, v.volumeSource == k, palette) { onChange(config.copy(vrvp = v.copy(volumeSource = k))) }
                     }
@@ -172,14 +206,21 @@ internal fun IndicatorInspectorView(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(palette.surfaceAlt)
-                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("EMA ${ema.period}", color = Color(parseHexColor(ema.color)), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(
+                                text = "EMA ${ema.period}",
+                                color = resolvedSeriesLabelColor(ema.color, palette),
+                                fontWeight = FontWeight.Bold,
+                                style = TNUM_STYLE,
+                                fontSize = 15.sp,
+                                modifier = Modifier.weight(1f),
+                            )
                             SmallPillChip(if (ema.visible) "Shown" else "Hidden", ema.visible, palette) {
                                 val next = config.emas.toMutableList()
                                 next[idx] = ema.copy(visible = !ema.visible)
@@ -197,7 +238,10 @@ internal fun IndicatorInspectorView(
                             next[idx] = ema.copy(period = p)
                             onChange(config.copy(emas = next))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             listOf(9, 21, 50, 100, 200).forEach { preset ->
                                 SmallPillChip("$preset", ema.period == preset, palette) {
                                     val next = config.emas.toMutableList()
@@ -238,14 +282,21 @@ internal fun IndicatorInspectorView(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(palette.surfaceAlt)
-                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("SMA ${sma.period}", color = Color(parseHexColor(sma.color)), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(
+                                text = "SMA ${sma.period}",
+                                color = resolvedSeriesLabelColor(sma.color, palette),
+                                fontWeight = FontWeight.Bold,
+                                style = TNUM_STYLE,
+                                fontSize = 15.sp,
+                                modifier = Modifier.weight(1f),
+                            )
                             SmallPillChip(if (sma.visible) "Shown" else "Hidden", sma.visible, palette) {
                                 val next = config.smas.toMutableList()
                                 next[idx] = sma.copy(visible = !sma.visible)
@@ -377,8 +428,11 @@ internal fun IndicatorInspectorView(
                 SettingSwitch("Enabled", config.cvd.enabled, palette) { onChange(config.copy(cvd = config.cvd.copy(enabled = it))) }
             }
             "axis" -> {
-                Text("Chart Grid Lines", color = palette.textMuted, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                InspectorSectionLabel("Chart Grid Lines", palette)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     listOf("both" to "Both", "horizontal" to "Horiz", "vertical" to "Vert", "off" to "Off").forEach { (k, lbl) ->
                         SmallPillChip(lbl, config.gridMode == k, palette) {
                             onChange(config.copy(gridMode = k))

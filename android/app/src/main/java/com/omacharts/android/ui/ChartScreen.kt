@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -12,10 +15,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -24,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -140,6 +151,7 @@ fun ChartScreen(
     var pendingAnchor2 by remember { mutableStateOf<ChartPt?>(null) }
     var pendingTextPoint by remember { mutableStateOf<ChartPt?>(null) }
     var textNoteInput by remember { mutableStateOf("") }
+    var reloadNonce by remember { mutableIntStateOf(0) }
 
     val viewport = remember {
         ChartViewportState().also { vp ->
@@ -289,7 +301,7 @@ fun ChartScreen(
     }
 
     // Cache-first instant hydration (RAM -> SQLite -2L -> smart network 0L -> 4s live tick -1L)
-    LaunchedEffect(marketKey, timeframe, priceSource) {
+    LaunchedEffect(marketKey, timeframe, priceSource, reloadNonce) {
         val sess = ChartSessionCache.sessionKey(marketKey, timeframe, priceSource.param)
         crosshairIdx = null
         crosshairPrice = null
@@ -793,6 +805,43 @@ fun ChartScreen(
                                                     .padding(start = 6.dp, top = 46.dp),
                                             )
                                         }
+
+                                        if (isWideUnfolded && toolHint != null && flyGroup == null) {
+                                            val hintShape = RoundedCornerShape(999.dp)
+                                            Row(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopCenter)
+                                                    .padding(top = 8.dp)
+                                                    .shadow(6.dp, hintShape)
+                                                    .clip(hintShape)
+                                                    .background(palette.surfaceElevated.copy(alpha = 0.94f))
+                                                    .border(0.75.dp, palette.accent.copy(alpha = 0.55f), hintShape)
+                                                    .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = toolHint,
+                                                    color = palette.accent,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .clickable { selectDrawingTool(MobileDrawingTool.CURSOR) },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Close,
+                                                        contentDescription = "Cancel tool",
+                                                        tint = palette.textMuted,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
 
                                     ChartPriceYAxis(
@@ -891,6 +940,27 @@ fun ChartScreen(
                                 onCancelFling = { flingJob?.cancel() },
                                 onCheckBackfill = { n -> if (latestShouldBackfill(n)) latestBackfill() },
                             )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Unable to load $sym ($timeframe)",
+                                color = palette.text,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Check your connection or try another interval.",
+                                color = palette.textMuted,
+                                fontSize = 13.sp,
+                            )
+                            SmallPillChip("Retry", true, palette) { reloadNonce++ }
                         }
                     }
                 }

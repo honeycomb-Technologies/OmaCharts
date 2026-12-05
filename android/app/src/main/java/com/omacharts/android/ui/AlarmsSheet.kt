@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omacharts.android.data.AlertTriggerLogDto
@@ -138,18 +140,16 @@ fun AlarmsSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SmallPillChip("Create", activeTab == 0, palette) { activeTab = 0 }
-                SmallPillChip(
+            OmaSegmentedBar(
+                options = listOf(
+                    "Create",
                     if (armedCount > 0) "Alarms ($armedCount/${alerts.size})" else "Alarms (${alerts.size})",
-                    activeTab == 1,
-                    palette,
-                ) { activeTab = 1 }
-                SmallPillChip("Log (${alertLogs.size})", activeTab == 2, palette) { activeTab = 2 }
-            }
+                    "Log (${alertLogs.size})",
+                ),
+                selectedIndex = activeTab,
+                palette = palette,
+                onSelect = { activeTab = it },
+            )
 
             HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
@@ -195,28 +195,28 @@ fun AlarmsListSection(
     onTogglePause: (PriceAlertDto) -> Unit,
     onDeleteAlert: (PriceAlertDto) -> Unit,
     onOpenMarket: ((String) -> Unit)? = null,
+    cardBg: Color = palette.bg,
     modifier: Modifier = Modifier,
 ) {
-    val amber = Color(0xFFF59E0B)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (alerts.isEmpty()) {
             Text(
                 text = "No alarms set yet. Tap Create or select any line on a chart and tap the bell icon.",
                 color = palette.textMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(vertical = 24.dp),
+                fontSize = 13.5.sp,
+                modifier = Modifier.padding(vertical = 28.dp),
             )
         } else {
             alerts.forEach { a ->
                 val sym = a.marketKey.substringAfter(":")
                 val statusCol = when {
                     a.isArmed() -> palette.up
-                    a.status == "triggered" -> amber
+                    a.status == "triggered" -> palette.warning
                     else -> palette.textMuted
                 }
                 val statusLabel = when {
@@ -229,13 +229,13 @@ fun AlarmsListSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.bg)
-                        .border(0.5.dp, palette.border, RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(cardBg)
+                        .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
                         .clickable(enabled = onOpenMarket != null) { onOpenMarket?.invoke(a.marketKey) }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(statusCol))
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -308,21 +308,21 @@ fun AlarmLogsSection(
     logs: List<AlertTriggerLogDto>,
     palette: OmaPalette,
     onClearLogs: () -> Unit,
+    cardBg: Color = palette.bg,
     modifier: Modifier = Modifier,
 ) {
-    val amber = Color(0xFFF59E0B)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (logs.isEmpty()) {
             Text(
                 text = "No triggered alarms recorded yet.",
                 color = palette.textMuted,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(vertical = 24.dp),
+                fontSize = 13.5.sp,
+                modifier = Modifier.padding(vertical = 28.dp),
             )
         } else {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -333,11 +333,11 @@ fun AlarmLogsSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.bg)
-                        .border(0.5.dp, palette.border, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(cardBg)
+                        .border(0.75.dp, palette.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -346,21 +346,25 @@ fun AlarmLogsSection(
                     ) {
                         Text(
                             text = "$sym (${lg.timeframe}) · ${lg.alertName}",
-                            color = amber,
+                            color = palette.warning,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
                         Text(
                             text = formatBarTimestamp(lg.triggeredAt),
                             color = palette.textMuted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.5.sp,
+                            style = TNUM_STYLE,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
                         )
                     }
                     Text(
                         text = lg.message,
                         color = palette.textMuted,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.5.sp,
                     )
                 }
             }
@@ -400,13 +404,13 @@ fun AlarmsHubScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(palette.surface)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center,
@@ -415,18 +419,16 @@ fun AlarmsHubScreen(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = "Back",
                     tint = palette.text,
-                    modifier = Modifier.size(25.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
             Text(
                 text = "Alarms",
                 color = palette.text,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
-            SmallPillChip("Active (${alerts.size})", tab == 0, palette) { tab = 0 }
-            SmallPillChip("Log (${logs.size})", tab == 1, palette) { tab = 1 }
         }
         HorizontalDivider(color = palette.border, thickness = 0.5.dp)
 
@@ -434,44 +436,60 @@ fun AlarmsHubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(14.dp),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            if (tab == 0) {
-                AlarmsListSection(
-                    alerts = alerts,
-                    decimalsOverride = null, // Formats each market with its exact decimal precision!
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OmaSegmentedBar(
+                    options = listOf("Active (${alerts.size})", "Log (${logs.size})"),
+                    selectedIndex = tab,
                     palette = palette,
-                    onTogglePause = { a ->
-                        val nextActive = !a.isArmed()
-                        val updated = a.copy(
-                            status = if (nextActive) "active" else "paused",
-                            enabled = nextActive,
-                            triggeredAt = if (nextActive) null else a.triggeredAt,
-                            updatedAt = System.currentTimeMillis() / 1000L,
-                        )
-                        scope.launch {
-                            OmaCoreBridge.saveAlert(context, updated)
-                            refresh()
-                        }
-                    },
-                    onDeleteAlert = { a ->
-                        scope.launch {
-                            OmaCoreBridge.removeAlert(context, a.id)
-                            refresh()
-                        }
-                    },
-                    onOpenMarket = onOpenMarket,
+                    onSelect = { tab = it },
                 )
-            } else {
-                AlarmLogsSection(
-                    logs = logs,
-                    palette = palette,
-                    onClearLogs = {
-                        scope.launch {
-                            OmaCoreBridge.clearAllAlertLogs(context)
-                            refresh()
-                        }
-                    },
-                )
+                if (tab == 0) {
+                    AlarmsListSection(
+                        alerts = alerts,
+                        decimalsOverride = null, // Formats each market with its exact decimal precision!
+                        palette = palette,
+                        cardBg = palette.surface,
+                        onTogglePause = { a ->
+                            val nextActive = !a.isArmed()
+                            val updated = a.copy(
+                                status = if (nextActive) "active" else "paused",
+                                enabled = nextActive,
+                                triggeredAt = if (nextActive) null else a.triggeredAt,
+                                updatedAt = System.currentTimeMillis() / 1000L,
+                            )
+                            scope.launch {
+                                OmaCoreBridge.saveAlert(context, updated)
+                                refresh()
+                            }
+                        },
+                        onDeleteAlert = { a ->
+                            scope.launch {
+                                OmaCoreBridge.removeAlert(context, a.id)
+                                refresh()
+                            }
+                        },
+                        onOpenMarket = onOpenMarket,
+                    )
+                } else {
+                    AlarmLogsSection(
+                        logs = logs,
+                        palette = palette,
+                        cardBg = palette.surface,
+                        onClearLogs = {
+                            scope.launch {
+                                OmaCoreBridge.clearAllAlertLogs(context)
+                                refresh()
+                            }
+                        },
+                    )
+                }
             }
         }
     }

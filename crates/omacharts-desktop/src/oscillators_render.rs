@@ -2,7 +2,7 @@ use crate::chart_render::{
     ChartTransform, draw_dashed_line, draw_dot, fill_zero_wave, handle_chart_wheel,
     handle_chart_zoom, handle_oscillator_drag,
 };
-use crate::icons::icon_gear;
+use crate::icons::{icon_close_sm, icon_gear};
 use crate::state::{AppState, TileRuntime, fit_tile_viewport};
 use crate::theme::{OmaTheme, c, contrast_fg};
 use omacharts_core::db::TileState;
@@ -243,13 +243,15 @@ pub fn build_extra_osc_pane(
                 .key(format!("{pane_key}-hud"))
                 .instant_changes()
                 .motion(Spring::NONE)
-                .absolute(8.0, 3.0)
-                .px(6.0)
-                .py(1.5)
+                .absolute(8.0, 4.0)
+                .px(7.0)
+                .py(2.0)
                 .gap(6.0)
                 .center_y()
-                .radius(4.0)
-                .fill(t.bg.alpha(0.84))
+                .radius(5.0)
+                .fill(t.bg.alpha(0.82))
+                .backdrop_blur(6.0)
+                .border(0.5, t.border.alpha(0.65))
                 .child(
                     text(hud_str)
                         .font(TextStyle::new(10.0, 600.0).mono())
@@ -277,7 +279,7 @@ pub fn build_extra_osc_pane(
                         .radius(3.0)
                         .hover_fill(t.bear.alpha(0.18))
                         .cursor(Cursor::Pointer)
-                        .child(text("✕").font(TextStyle::new(9.5, 700.0)).color(t.text_dim))
+                        .child(icon_close_sm(t.text_dim))
                         .on_press_tx(move |st: &mut AppState, tx: &mut Tx| {
                             tx.instant();
                             match kind {

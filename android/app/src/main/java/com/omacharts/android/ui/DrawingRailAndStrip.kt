@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,6 +82,7 @@ fun AdaptiveGroupedDrawingRail(
             .width(52.dp)
             .fillMaxHeight()
             .background(palette.surface)
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -188,14 +193,16 @@ fun DrawingToolFlyoutMenu(
     onSelect: (MobileDrawingTool) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val flyoutShape = RoundedCornerShape(10.dp)
     Column(
         modifier = modifier
-            .width(216.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(palette.surface)
-            .border(0.5.dp, palette.border, RoundedCornerShape(8.dp))
+            .width(220.dp)
+            .shadow(10.dp, flyoutShape)
+            .clip(flyoutShape)
+            .background(palette.surfaceElevated)
+            .border(0.75.dp, palette.border, flyoutShape)
             .pointerInput(Unit) {}
-            .padding(vertical = 5.dp),
+            .padding(vertical = 6.dp),
     ) {
         Text(
             text = group.label.uppercase(),
@@ -278,6 +285,13 @@ fun CompactDrawingStrip(
             }
             Box(
                 modifier = Modifier
+                    .padding(horizontal = 3.dp)
+                    .width(0.75.dp)
+                    .height(24.dp)
+                    .background(palette.border),
+            )
+            Box(
+                modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(7.dp))
                     .background(if (magnetMode != MagnetMode.OFF) palette.accentSoft else Color.Transparent)
@@ -310,12 +324,36 @@ fun CompactDrawingStrip(
             }
         }
         if (statusHint != null) {
-            Text(
-                text = statusHint,
-                color = palette.accent,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.accentSoft.copy(alpha = 0.55f))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = statusHint,
+                    color = palette.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onSelectTool(MobileDrawingTool.CURSOR) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Exit drawing tool",
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
     }
 }

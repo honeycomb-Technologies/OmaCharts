@@ -13,10 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -159,14 +163,24 @@ fun FullIndicatorsSheet(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = 600.dp)
-                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                .widthIn(max = 560.dp)
+                .heightIn(max = 620.dp)
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                .border(0.75.dp, palette.border, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                 .pointerInput(Unit) {}
-                .padding(14.dp),
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 36.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(palette.border),
+            )
             if (inspectingId != null) {
                 IndicatorInspectorView(
                     id = inspectingId!!,
@@ -183,9 +197,9 @@ fun FullIndicatorsSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Indicators & Settings (18)",
+                        text = "Indicators (${INDICATOR_CATALOG.size})",
                         color = palette.text,
-                        fontSize = 17.5.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -240,6 +254,19 @@ fun FullIndicatorsSheet(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    if (filtered.isEmpty()) {
+                        val emptyCopy = when (category) {
+                            "Favorites" -> "No favorite indicators yet. Tap the star beside any indicator to pin it here."
+                            "Active" -> "No active indicators on this chart. Switch to All to enable overlays or oscillators."
+                            else -> "No indicators match \"$search\"."
+                        }
+                        Text(
+                            text = emptyCopy,
+                            color = palette.textMuted,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 28.dp),
+                        )
+                    }
                     filtered.forEach { item ->
                         val active = config.isItemEnabled(item.id)
                         val fav = config.favoriteIndicators.contains(item.id)
@@ -267,7 +294,7 @@ fun FullIndicatorsSheet(
                                 Icon(
                                     imageVector = if (fav) Icons.Filled.Star else Icons.Outlined.StarOutline,
                                     contentDescription = "Favorite",
-                                    tint = if (fav) palette.accent else palette.textMuted,
+                                    tint = if (fav) palette.warning else palette.textMuted,
                                     modifier = Modifier.size(23.dp),
                                 )
                             }

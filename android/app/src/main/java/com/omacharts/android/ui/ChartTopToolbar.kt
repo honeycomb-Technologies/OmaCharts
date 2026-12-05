@@ -122,17 +122,29 @@ internal fun ChartTopToolbar(
 
             ToolbarHairline(palette)
 
-            ToolbarIconButton(
-                active = candleStyle != CandleStyleMode.CANDLES,
-                palette = palette,
-                onClick = onCycleCandleStyle,
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (candleStyle != CandleStyleMode.CANDLES) palette.accentSoft else Color.Transparent)
+                    .clickable(onClick = onCycleCandleStyle)
+                    .padding(horizontal = 9.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
                     imageVector = Icons.Outlined.CandlestickChart,
                     contentDescription = candleStyle.label,
                     tint = if (candleStyle != CandleStyleMode.CANDLES) palette.accent else palette.textMuted,
-                    modifier = Modifier.size(23.dp),
+                    modifier = Modifier.size(20.dp),
                 )
+                if (candleStyle != CandleStyleMode.CANDLES) {
+                    Text(
+                        text = candleStyle.shortLabel,
+                        color = palette.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
             Row(
@@ -207,16 +219,29 @@ internal fun ChartTopToolbar(
                     }
                     if (lastBar != null) {
                         val up = lastBar.close >= lastBar.open
+                        val deltaCol = if (up) palette.up else palette.down
                         val pct = if (lastBar.open > 0.0) ((lastBar.close - lastBar.open) / lastBar.open) * 100.0 else 0.0
-                        Text(
-                            text = "${formatPrice(lastBar.close, decimals)}  ${formatSignedPct(pct)}",
-                            color = if (up) palette.up else palette.down,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = formatPrice(lastBar.close, decimals),
+                                color = palette.text,
+                                style = TNUM_STYLE,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = formatSignedPct(pct),
+                                color = deltaCol,
+                                style = TNUM_STYLE,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -321,24 +346,28 @@ private fun FlatTimeframeTab(
     palette: OmaPalette,
     onClick: () -> Unit,
 ) {
-    Column(
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .height(34.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) palette.accentSoft.copy(alpha = 0.55f) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = tf,
             color = if (active) palette.accent else palette.textMuted,
-            fontSize = 14.sp,
+            style = TNUM_STYLE,
+            fontSize = 13.5.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
         if (active) {
-            Spacer(Modifier.height(2.dp))
             Box(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
                     .width(18.dp)
                     .height(2.5.dp)
                     .clip(RoundedCornerShape(1.5.dp))

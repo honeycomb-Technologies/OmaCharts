@@ -1,9 +1,14 @@
 package com.omacharts.android.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -134,8 +139,9 @@ fun FloatingDrawingEditBar(
 
         Row(
             modifier = Modifier
+                .shadow(8.dp, RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
-                .background(palette.surface.copy(alpha = 0.96f))
+                .background(palette.surface.copy(alpha = 0.97f))
                 .border(0.75.dp, palette.border, RoundedCornerShape(12.dp))
                 .pointerInput(Unit) {}
                 .horizontalScroll(rememberScrollState())
@@ -197,10 +203,10 @@ fun FloatingDrawingEditBar(
                 )
             }
 
-            // Line Style trigger
+            // Line Style trigger (crisp vector stroke preview replacing ASCII)
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 40.dp, minHeight = 44.dp)
+                    .defaultMinSize(minWidth = 42.dp, minHeight = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (openPopover == EditBarPopover.STYLE) palette.accentSoft else Color.Transparent)
                     .semantics { contentDescription = "Line style" }
@@ -208,26 +214,35 @@ fun FloatingDrawingEditBar(
                         if (openPopover == EditBarPopover.COLOR_WHEEL) onColorCommit()
                         openPopover = if (openPopover == EditBarPopover.STYLE) EditBarPopover.NONE else EditBarPopover.STYLE
                     }
-                    .padding(horizontal = 7.dp),
+                    .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = when (drawing.lineStyle) {
-                        "dashed" -> "- -"
-                        "dotted" -> "···"
-                        else -> "—"
-                    },
-                    color = if (openPopover == EditBarPopover.STYLE || drawing.lineStyle != "solid") palette.accent else palette.textMuted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
+                val strokeCol = if (openPopover == EditBarPopover.STYLE || drawing.lineStyle != "solid") {
+                    palette.accent
+                } else {
+                    palette.textMuted
+                }
+                Canvas(modifier = Modifier.size(width = 24.dp, height = 14.dp)) {
+                    val y = size.height * 0.5f
+                    val eff = when (drawing.lineStyle) {
+                        "dashed" -> PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                        "dotted" -> PathEffect.dashPathEffect(floatArrayOf(2.5f, 7.5f), 0f)
+                        else -> null
+                    }
+                    drawLine(
+                        color = strokeCol,
+                        start = Offset(2f, y),
+                        end = Offset(size.width - 2f, y),
+                        strokeWidth = 2.4.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = eff,
+                    )
+                }
             }
 
             if (canAlarm) {
                 Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(palette.border))
-                val amber = Color(0xFFF59E0B)
+                val amber = palette.warning
                 Row(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
